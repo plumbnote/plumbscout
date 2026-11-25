@@ -1,0 +1,228 @@
+"""Persisted snapshot history with deterministic added/changed/removed reports and JSON/CSV exports."""
+
+import csv
+import io
+import json
+import os
+import tempfile
+import uuid
+from datetime import datetime
+from decimal import Decimal
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+from .config import SnapshotConfig
+
+
+def _canonical(obj):
+    """Convert an object to a JSON‑serialisable canonical form.
+
+    Decimals are normalised so that Decimal('10.0') and Decimal('10.00') compare equal.
+    """
+    if isinstance(obj, Decimal):
+        return str(obj.normalize())
+    if isinstance(obj, dict):
+        return {k: _canonical(v) for k, v in sorted(obj.items())}
+    if isinstance(obj, list):
+        return [_canonical(v) for v in obj]
+    return obj
+
+
+class SnapshotHistory:
+    """Manages persisted snapshots of catalogue tables.
+
+    Snapshots are stored under UUID‑named files to avoid using user keys as filenames.
+    Each snapshot file contains {id, created_at, records: [{unique_key, data}]}.
+    """
+
+    def __init__(self, config: SnapshotConfig) -> None:
+        self.config = config
+        self._history_dir = config.history_dir
+
+    # ------------------------------------------------------------------
+    # Atomic save
+    # ------------------------------------------------------------------
+    def save_snapshot(self, records: List[Dict[str, Any]]) -> str:
+        """Persist a snapshot atomically.
+
+        Args:
+            records: list of dicts, each containing at least ``unique_key`` and ``data``.
+
+        Returns:
+            The UUID of the created snapshot.
+        """
+        self._history_dir.mkdir(parents=True, exist_ok=True)
+        snap_id = str(uuid.uuid4())
+        # Canonicalize records so Decimal values become strings before JSON serialization
+        canonical_records = _canonical(records)
+        snap = {
+            "id": snap_id,
+            "created_at": datetime.utcnow().isoformat(),
+            "records": canonical_records,
+        }
+        # Atomic write via tempfile + os.replace
+        fd, tmp_path = tempfile.mkstemp(dir=self._history_dir, suffix=".tmp.json")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(snap, f, indent=2)
+            final_path = self._history_dir / f"{snap_id}.json"
+            os.replace(tmp_path, final_path)
+        finally:
+            if os.path.exists(tmp_path):
+                os.remove(tmp_path)
+        return snap_id
+
+    # ------------------------------------------------------------------
+    # Loading helpers
+    # ------------------------------------------------------------------
+    def latest_snapshot(self) -> Optional[Dict[str, Any]]:
+        """Return the most recent snapshot (by mtime) or None if no snapshots exist."""
+        if not self._history_dir.exists():
+            return None
+        files = sorted(self._history_dir.glob("*.json"), key=lambda p: p.stat().st_mtime)
+        if not files:
+            return None
+        latest = files[-1]
+        try:
+            return json.loads(latest.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, OSError):
+            return None
+
+    def load_snapshot(self, snap_id: str) -> Optional[Dict[str, Any]]:
+        """Load a specific snapshot by its UUID."""
+        path = self._history_dir / f"{snap_id}.json"
+        if not path.exists():
+            return None
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, OSError):
+            return None
+
+    # ------------------------------------------------------------------
+    # Listing and exporting
+    # ------------------------------------------------------------------
+    def list_snapshots(self) -> List[Dict[str, Any]]:
+        """Return metadata for every stored snapshot."""
+        snapshots: List[Dict[str, Any]] = []
+        if not self._history_dir.exists():
+            return snapshots
+        for f in sorted(self._history_dir.glob("*.json")):
+            data = json.loads(f.read_text(encoding="utf-8"))
+            snapshots.append({
+                "id": data.get("id"),
+                "created_at": data.get("created_at"),
+                "record_count": len(data.get("records", [])),
+                "path": str(f),
+            })
+        return snapshots
+
+    def export_json(self) -> str:
+        """Export all snapshot records as a flat JSON array."""
+        all_records: List[Dict[str, Any]] = []
+        if not self._history_dir.exists():
+            return json.dumps(all_records, indent=2)
+        for f in sorted(self._history_dir.glob("*.json")):
+            data = json.loads(f.read_text(encoding="utf-8"))
+            if isinstance(data, dict) and "records" in data:
+                all_records.extend(data["records"])
+        return json.dumps(all_records, indent=2)
+
+    def export_csv(self) -> str:
+        """Export all snapshot records as a flattened CSV string.
+
+        Columns: id, created_at, unique_key, data_json
+        """
+        if not self._history_dir.exists():
+            return ""
+        rows: List[Dict[str, Any]] = []
+        for f in sorted(self._history_dir.glob("*.json")):
+            data = json.loads(f.read_text(encoding="utf-8"))
+            if isinstance(data, dict) and "records" in data:
+                for rec in data["records"]:
+                    row = {
+                        "id": data.get("id"),
+                        "created_at": data.get("created_at"),
+                        "unique_key": rec.get("unique_key"),
+                        "data_json": json.dumps(rec.get("data", {})),
+                    }
+                    rows.append(row)
+        if not rows:
+            return ""
+        fieldnames = list(rows[0].keys())
+        output = io.StringIO()
+        writer = csv.DictWriter(output, fieldnames=fieldnames, extrasaction="ignore", restval="")
+        writer.writeheader()
+        for row in rows:
+            writer.writerow({k: str(v) if v is not None else "" for k, v in row.items()})
+        return output.getvalue()
+
+    # ------------------------------------------------------------------
+    # Change detection
+    # ------------------------------------------------------------------
+    @staticmethod
+    def compare_records(current_records: List[Dict[str, Any]],
+                       previous_records: List[Dict[str, Any]]) -> Dict[str, List]:
+        """Determine added, changed and removed records between two snapshot states.
+
+        Comparison is based on ``unique_key`` and uses canonical Decimal encoding
+        for all numeric field values, so Decimal('10.0') == Decimal('10.00').
+
+        Lists are sorted for determinism.
+
+        Returns a dict with keys ``added``, ``changed``, ``removed`` each a sorted list
+        of unique_key strings, and a ``counts`` dict.
+        """
+        prev_map: Dict[str, Any] = {}
+        for r in previous_records:
+            key = r.get("unique_key", "")
+            if key:
+                prev_map[key] = _canonical(r.get("data", {}))
+
+        curr_map: Dict[str, Any] = {}
+        for r in current_records:
+            key = r.get("unique_key", "")
+            if key:
+                curr_map[key] = _canonical(r.get("data", {}))
+
+        added = sorted([k for k in curr_map if k not in prev_map])
+        removed = sorted([k for k in prev_map if k not in curr_map])
+        changed = sorted([k for k in curr_map
+                          if k in prev_map and curr_map[k] != prev_map[k]])
+
+        return {
+            "added": added,
+            "changed": changed,
+            "removed": removed,
+            "counts": {
+                "added": len(added),
+                "changed": len(changed),
+                "removed": len(removed),
+            },
+        }
+
+
+def save_snapshot(records: List[Dict[str, Any]], config: SnapshotConfig) -> str:
+    """Convenience wrapper that creates a SnapshotHistory and saves a snapshot."""
+    history = SnapshotHistory(config)
+    return history.save_snapshot(records)
+
+
+def latest_snapshot(config: SnapshotConfig) -> Optional[Dict[str, Any]]:
+    """Convenience wrapper to retrieve the most recent snapshot."""
+    history = SnapshotHistory(config)
+    return history.latest_snapshot()
+
+
+def compare_records(current_records: List[Dict[str, Any]],
+                   previous_records: List[Dict[str, Any]]) -> Dict[str, List]:
+    """Module‑level convenience for change detection."""
+    return SnapshotHistory(SnapshotConfig()).compare_records(current_records, previous_records)
+
+
+def build_added_changed_removed_report(
+    current_table: List[Dict[str, Any]],
+    previous_table: List[Dict[str, Any]],
+    schema_fields: List[str],
+) -> str:
+    """Backward‑compatible wrapper that produces a JSON report string."""
+    return json.dumps(SnapshotHistory(SnapshotConfig()).compare_records(current_table, previous_table), indent=2)

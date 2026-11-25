@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=61", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "plumbscout"
+version = "0.1.0"
+description = "Structured extraction and change detection for supplier catalogues"
+readme = "README.md"
+requires-python = ">=3.8"
+license = {file = "LICENSE"}
+authors = [{name = "Plumbnote"}]
+dependencies = []
+
+[project.scripts]
+plumbscout = "plumbscout.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["plumbscout*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

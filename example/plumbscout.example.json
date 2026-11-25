@@ -1,0 +1,17 @@
+{
+  "schema": {
+    "sku": "str",
+    "price": "decimal"
+  },
+  "required_fields": ["sku", "price"],
+  "price_fields": ["price"],
+  "unique_key_fields": ["sku"],
+  "column_indexes": {},
+  "allowlist": ["example.com"],
+  "max_redirects": 5,
+  "pacing_delay": 1.0,
+  "cache_dir": ".cache",
+  "history_dir": ".history",
+  "export_formats": ["json", "csv"],
+  "deterministic_reporting": true
+}
