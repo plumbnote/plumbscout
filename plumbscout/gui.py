@@ -12,6 +12,7 @@ from PySide6.QtWidgets import QApplication
 
 from plumbscout import __version__
 from plumbscout.config import PlumbScoutConfig, create_default_config
+from plumbscout.providers import load_theme_preference
 from plumbscout.ui.main_window import PlumbScoutMainWindow
 from plumbscout.ui.theme import apply_theme
 
@@ -41,7 +42,7 @@ def create_application(argv: Optional[Sequence[str]] = None) -> QApplication:
     elif logo_path.exists():
         app.setWindowIcon(QIcon(str(logo_path)))
 
-    apply_theme(app)
+    apply_theme(app, load_theme_preference())
     return app
 
 

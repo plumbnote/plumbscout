@@ -1,0 +1,31 @@
+# Security Policy
+
+## Supported Versions
+
+| Version | Supported |
+| ------- | --------- |
+| 1.x     | Yes       |
+| < 1.0   | No        |
+
+## Reporting a Vulnerability
+
+If you discover a security vulnerability in PlumbScout, please report it privately via GitHub Security Advisories on the repository (`https://github.com/stepan4002/plumbscout/security/advisories/new`) rather than opening a public issue.
+
+Please include:
+- A clear description of the issue and affected component.
+- Steps to reproduce or a minimal proof of concept.
+- Any suggested mitigation or patch.
+
+We aim to acknowledge reports within 72 hours and provide a fix or mitigation plan promptly.
+
+## Security Design Guarantees
+
+PlumbScout is built with the following defense-in-depth guarantees:
+
+1. **Allowlist-only network retrieval**: Empty allowlists deny all network requests by default. Every HTTP redirect destination is validated against the allowlist and protocol (`http`/`https`) before any network contact occurs.
+2. **Scoped cache deletion**: `Retriever.clear_cache()` deletes only files matching the 64-character lowercase hex SHA-256 cache filename pattern (`^[0-9a-f]{64}\.json$`). Unrelated files in the selected directory are never removed.
+3. **UUID snapshot storage**: Snapshot files are written atomically under UUID filenames so untrusted catalogue keys can never cause path traversal.
+4. **Export sanitization**:
+   - CSV exports neutralize spreadsheet formula injection (`=`, `+`, `-`, `@`, `\t`, `\r`).
+   - HTML change reports escape all scraped keys, values, and titles with `html.escape`.
+5. **Zero secret leakage in PlumbCenter provider sync**: `plumbscout/providers.py` reads `~/.plumbnote/providers.json` in read-only mode, strips credentials/query strings from `base_url`, validates `key_env` as an environment variable name, filters `defaults`, and never stores or logs raw API keys.

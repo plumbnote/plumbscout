@@ -21,7 +21,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..diff_service import export_diff_csv, export_diff_json
+from ..diff_service import (
+    export_diff_csv,
+    export_diff_html,
+    export_diff_json,
+    export_diff_markdown,
+)
 from .theme import COLOR_ADDED, COLOR_CHANGED, COLOR_REMOVED
 
 
@@ -86,8 +91,12 @@ class DiffPanelWidget(QWidget):
         export_row = QHBoxLayout()
         self.btn_export_json = QPushButton("Export Diff JSON", self)
         self.btn_export_csv = QPushButton("Export Diff CSV", self)
+        self.btn_export_md = QPushButton("Export Diff Markdown", self)
+        self.btn_export_html = QPushButton("Export Diff HTML", self)
         export_row.addWidget(self.btn_export_json)
         export_row.addWidget(self.btn_export_csv)
+        export_row.addWidget(self.btn_export_md)
+        export_row.addWidget(self.btn_export_html)
         export_row.addStretch(1)
         root.addLayout(export_row)
 
@@ -95,6 +104,8 @@ class DiffPanelWidget(QWidget):
         self.search_edit.textChanged.connect(self.apply_filters)
         self.btn_export_json.clicked.connect(lambda: self._export_dialog("json"))
         self.btn_export_csv.clicked.connect(lambda: self._export_dialog("csv"))
+        self.btn_export_md.clicked.connect(lambda: self._export_dialog("md"))
+        self.btn_export_html.clicked.connect(lambda: self._export_dialog("html"))
 
     def set_diff_result(self, diff_result: Dict[str, Any]) -> None:
         """Load diff data and refresh KPIs and the table."""
@@ -160,25 +171,28 @@ class DiffPanelWidget(QWidget):
                 self.table.setItem(r_idx, c_idx, item)
 
     def export_diff_to_file(self, path: str, fmt: str) -> None:
-        """Write diff export to path using diff_service serializers."""
-        fmt_l = fmt.lower()
-        content = (
-            export_diff_json(self._diff_result)
-            if fmt_l == "json"
-            else export_diff_csv(self._diff_result)
-        )
+        """Write diff export to path using diff_service serializers (json/csv/md/html)."""
+        fmt_l = fmt.lower().strip()
+        if fmt_l == "json":
+            content = export_diff_json(self._diff_result)
+        elif fmt_l in ("md", "markdown"):
+            content = export_diff_markdown(self._diff_result)
+        elif fmt_l == "html":
+            content = export_diff_html(self._diff_result)
+        else:
+            content = export_diff_csv(self._diff_result)
         with open(path, "w", encoding="utf-8", newline="") as f:
             f.write(content)
 
     def _export_dialog(self, fmt: str) -> None:
-        if fmt == "json":
-            path, _ = QFileDialog.getSaveFileName(
-                self, "Export Diff JSON", "diff.json", "JSON Files (*.json)"
-            )
-        else:
-            path, _ = QFileDialog.getSaveFileName(
-                self, "Export Diff CSV", "diff.csv", "CSV Files (*.csv)"
-            )
+        dialog_map = {
+            "json": ("Export Diff JSON", "diff.json", "JSON Files (*.json)"),
+            "csv": ("Export Diff CSV", "diff.csv", "CSV Files (*.csv)"),
+            "md": ("Export Diff Markdown", "diff_report.md", "Markdown Files (*.md)"),
+            "html": ("Export Diff HTML", "diff_report.html", "HTML Files (*.html)"),
+        }
+        title, default_name, filt = dialog_map.get(fmt, dialog_map["csv"])
+        path, _ = QFileDialog.getSaveFileName(self, title, default_name, filt)
         if path:
             self.export_diff_to_file(path, fmt)
 

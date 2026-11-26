@@ -1,16 +1,18 @@
-"""Qt 6 Fusion stylesheet for PlumbScout desktop."""
+"""Qt 6 Fusion stylesheets (dark & light) for PlumbScout desktop."""
 
 from __future__ import annotations
 
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QPalette
 from PySide6.QtWidgets import QApplication
 
 ACCENT_GOLD = "#DBCF77"
+ACCENT_GOLD_DARK = "#8A7B20"
 COLOR_ADDED = "#16A34A"
 COLOR_CHANGED = "#D97706"
 COLOR_REMOVED = "#DC2626"
 
-_PLUMBSCOUT_QSS = f"""
+_PLUMBSCOUT_DARK_QSS = f"""
 QWidget {{
     font-size: 13px;
 }}
@@ -153,19 +155,200 @@ QLabel#kpiTotal {{
 }}
 """
 
+_PLUMBSCOUT_LIGHT_QSS = f"""
+QWidget {{
+    font-size: 13px;
+}}
+QMainWindow, QDialog {{
+    background-color: #f6f7f9;
+    color: #1f242b;
+}}
+QTabWidget::pane {{
+    border: 1px solid #d5dae0;
+    background: #ffffff;
+    border-radius: 4px;
+}}
+QTabBar::tab {{
+    background: #e9edf2;
+    color: #333a42;
+    padding: 8px 14px;
+    margin-right: 2px;
+    border-top-left-radius: 4px;
+    border-top-right-radius: 4px;
+}}
+QTabBar::tab:selected {{
+    background: #ffffff;
+    color: #1f242b;
+    border-bottom: 2px solid {ACCENT_GOLD_DARK};
+    font-weight: bold;
+}}
+QToolBar {{
+    background: #ffffff;
+    border-bottom: 1px solid #d5dae0;
+    spacing: 6px;
+    padding: 4px;
+}}
+QPushButton {{
+    background-color: #ffffff;
+    color: #1f242b;
+    border: 1px solid #c5cbd3;
+    border-radius: 4px;
+    padding: 6px 12px;
+    min-height: 1.2em;
+}}
+QPushButton:hover {{
+    background-color: #f0f3f7;
+    border-color: {ACCENT_GOLD_DARK};
+}}
+QPushButton:pressed {{
+    background-color: #e4e8ee;
+}}
+QPushButton:disabled {{
+    color: #9aa3ad;
+    border-color: #dde2e7;
+}}
+QLineEdit, QPlainTextEdit, QSpinBox, QDoubleSpinBox, QComboBox {{
+    background-color: #ffffff;
+    color: #1f242b;
+    border: 1px solid #c5cbd3;
+    border-radius: 3px;
+    padding: 4px 6px;
+    selection-background-color: {ACCENT_GOLD};
+    selection-color: #1a1a1a;
+}}
+QPlainTextEdit {{
+    font-family: Consolas, "Courier New", monospace;
+}}
+QTableWidget {{
+    background-color: #ffffff;
+    alternate-background-color: #f8f9fb;
+    gridline-color: #e2e6ec;
+    color: #1f242b;
+    border: 1px solid #d5dae0;
+}}
+QTableWidget::item:selected {{
+    background-color: #f2ecc4;
+    color: #1a1a1a;
+}}
+QHeaderView::section {{
+    background-color: #eef1f5;
+    color: #1f242b;
+    padding: 6px;
+    border: none;
+    border-right: 1px solid #d5dae0;
+    border-bottom: 1px solid #d5dae0;
+    font-weight: bold;
+}}
+QListWidget {{
+    background-color: #ffffff;
+    border: 1px solid #c5cbd3;
+    color: #1f242b;
+}}
+QListWidget::item:selected {{
+    background-color: #f2ecc4;
+    color: #1a1a1a;
+}}
+QCheckBox {{
+    spacing: 6px;
+}}
+QCheckBox::indicator {{
+    width: 16px;
+    height: 16px;
+    border: 1px solid #9aa3ad;
+    border-radius: 3px;
+    background: #ffffff;
+}}
+QCheckBox::indicator:checked {{
+    background: {ACCENT_GOLD_DARK};
+    border-color: {ACCENT_GOLD_DARK};
+}}
+QStatusBar {{
+    background: #eef1f5;
+    color: #3f4752;
+    border-top: 1px solid #d5dae0;
+}}
+QMenuBar {{
+    background: #ffffff;
+    color: #1f242b;
+}}
+QMenuBar::item:selected {{
+    background: #e9edf2;
+}}
+QMenu {{
+    background: #ffffff;
+    color: #1f242b;
+    border: 1px solid #c5cbd3;
+}}
+QMenu::item:selected {{
+    background: #f2ecc4;
+}}
+QLabel#kpiAdded {{
+    color: {COLOR_ADDED};
+    font-weight: bold;
+}}
+QLabel#kpiChanged {{
+    color: {COLOR_CHANGED};
+    font-weight: bold;
+}}
+QLabel#kpiRemoved {{
+    color: {COLOR_REMOVED};
+    font-weight: bold;
+}}
+QLabel#kpiTotal {{
+    color: {ACCENT_GOLD_DARK};
+    font-weight: bold;
+}}
+"""
 
-def apply_theme(app: QApplication) -> None:
-    """Apply clean Qt6 Fusion styling with PlumbScout brand accents."""
+# Backward-compatible alias
+_PLUMBSCOUT_QSS = _PLUMBSCOUT_DARK_QSS
+
+
+def resolve_theme_mode(app: QApplication, mode: str) -> str:
+    """Resolve 'dark', 'light', or 'system' to a concrete 'dark' or 'light' mode."""
+    normalized = (mode or "dark").strip().lower()
+    if normalized in ("dark", "light"):
+        return normalized
+    if normalized == "system":
+        try:
+            scheme = app.styleHints().colorScheme()
+            if scheme == Qt.ColorScheme.Light:
+                return "light"
+        except Exception:
+            pass
+    return "dark"
+
+
+def apply_theme(app: QApplication, mode: str = "dark") -> str:
+    """Apply clean Qt6 Fusion styling with PlumbScout brand accents.
+
+    Returns the resolved concrete theme mode ('dark' or 'light').
+    """
+    resolved = resolve_theme_mode(app, mode)
     app.setStyle("Fusion")
     palette = QPalette()
-    palette.setColor(QPalette.ColorRole.Window, QColor("#1e1e1e"))
-    palette.setColor(QPalette.ColorRole.WindowText, QColor("#e8e8e8"))
-    palette.setColor(QPalette.ColorRole.Base, QColor("#2a2a2a"))
-    palette.setColor(QPalette.ColorRole.AlternateBase, QColor("#252525"))
-    palette.setColor(QPalette.ColorRole.Text, QColor("#f0f0f0"))
-    palette.setColor(QPalette.ColorRole.Button, QColor("#3a3a3a"))
-    palette.setColor(QPalette.ColorRole.ButtonText, QColor("#f0f0f0"))
-    palette.setColor(QPalette.ColorRole.Highlight, QColor(ACCENT_GOLD))
-    palette.setColor(QPalette.ColorRole.HighlightedText, QColor("#1a1a1a"))
-    app.setPalette(palette)
-    app.setStyleSheet(_PLUMBSCOUT_QSS)
+    if resolved == "light":
+        palette.setColor(QPalette.ColorRole.Window, QColor("#f6f7f9"))
+        palette.setColor(QPalette.ColorRole.WindowText, QColor("#1f242b"))
+        palette.setColor(QPalette.ColorRole.Base, QColor("#ffffff"))
+        palette.setColor(QPalette.ColorRole.AlternateBase, QColor("#f8f9fb"))
+        palette.setColor(QPalette.ColorRole.Text, QColor("#1f242b"))
+        palette.setColor(QPalette.ColorRole.Button, QColor("#ffffff"))
+        palette.setColor(QPalette.ColorRole.ButtonText, QColor("#1f242b"))
+        palette.setColor(QPalette.ColorRole.Highlight, QColor(ACCENT_GOLD))
+        palette.setColor(QPalette.ColorRole.HighlightedText, QColor("#1a1a1a"))
+        app.setPalette(palette)
+        app.setStyleSheet(_PLUMBSCOUT_LIGHT_QSS)
+    else:
+        palette.setColor(QPalette.ColorRole.Window, QColor("#1e1e1e"))
+        palette.setColor(QPalette.ColorRole.WindowText, QColor("#e8e8e8"))
+        palette.setColor(QPalette.ColorRole.Base, QColor("#2a2a2a"))
+        palette.setColor(QPalette.ColorRole.AlternateBase, QColor("#252525"))
+        palette.setColor(QPalette.ColorRole.Text, QColor("#f0f0f0"))
+        palette.setColor(QPalette.ColorRole.Button, QColor("#3a3a3a"))
+        palette.setColor(QPalette.ColorRole.ButtonText, QColor("#f0f0f0"))
+        palette.setColor(QPalette.ColorRole.Highlight, QColor(ACCENT_GOLD))
+        palette.setColor(QPalette.ColorRole.HighlightedText, QColor("#1a1a1a"))
+        app.setPalette(palette)
+        app.setStyleSheet(_PLUMBSCOUT_DARK_QSS)
+    return resolved
