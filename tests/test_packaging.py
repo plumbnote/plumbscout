@@ -75,22 +75,77 @@ def test_top_level_pyinstaller_launcher_loads_cleanly():
     assert callable(getattr(mod, "main", None))
 
 
-def test_smoke_test_exe_passes_on_alive_process_and_fails_on_crash():
+def test_smoke_test_exe_passes_on_clean_exit_and_fails_on_crash_or_timeout(tmp_path: Path):
     smoke_mod = _load_smoke_module()
+
+    # 1. Clean exit 0 -> PASS
     ok, msg = smoke_mod.smoke_test_executable(
         Path(sys.executable),
-        wait_seconds=0.4,
-        extra_args=("-c", "import time; time.sleep(5)"),
+        timeout=5.0,
+        extra_args=("-c", "import sys; sys.exit(0)"),
     )
     assert ok is True, msg
 
+    # 2. Non-zero crash -> FAIL
     ok_fail, msg_fail = smoke_mod.smoke_test_executable(
         Path(sys.executable),
-        wait_seconds=1.0,
+        timeout=5.0,
         extra_args=("-c", "import sys; sys.stderr.write('boom'); sys.exit(2)"),
     )
     assert ok_fail is False
     assert "boom" in msg_fail or "code 2" in msg_fail
+
+    # 3. Never signals ready (timeout) -> FAIL and kills spawned child process tree
+    child_pid_file = tmp_path / "child.pid"
+    parent_script = (
+        "import subprocess, sys, time; "
+        f"p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)']); "
+        f"open({str(child_pid_file)!r}, 'w').write(str(p.pid)); "
+        "time.sleep(60)"
+    )
+    ok_timeout, msg_timeout = smoke_mod.smoke_test_executable(
+        Path(sys.executable),
+        timeout=1.2,
+        extra_args=("-c", parent_script),
+    )
+    assert ok_timeout is False
+    assert "timed out" in msg_timeout.lower()
+    if child_pid_file.is_file():
+        child_pid = int(child_pid_file.read_text(encoding="utf-8").strip())
+        # Verify child process was terminated (no child left behind)
+        if sys.platform == "win32":
+            import subprocess as sp
+            res = sp.run(
+                ["tasklist", "/FI", f"PID eq {child_pid}", "/NH"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            assert str(child_pid) not in res.stdout
+        else:
+            import os
+            try:
+                os.kill(child_pid, 0)
+                raise AssertionError(f"Child PID {child_pid} still alive after timeout kill")
+            except ProcessLookupError:
+                pass
+
+
+def test_gui_smoke_test_flag_exits_zero_cleanly():
+    import os
+    import subprocess
+
+    env = os.environ.copy()
+    env["QT_QPA_PLATFORM"] = "offscreen"
+    res = subprocess.run(
+        [sys.executable, "-m", "plumbscout.gui", "--smoke-test"],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        cwd=str(REPO_ROOT),
+    )
+    assert res.returncode == 0, f"stderr={res.stderr}\nstdout={res.stdout}"
 
 
 def test_release_docs_and_packaging_are_privacy_scrubbed():

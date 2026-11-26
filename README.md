@@ -18,6 +18,7 @@ PlumbScout 1.0.0 ships as a native **PySide6 Qt 6** desktop application alongsid
 2. **Allowlist & Cache Scanner** — Scan local HTML files or allowlisted URLs on a background thread with redirect validation, request pacing, disk cache, offline/refresh modes, and safe cache clearing.
 3. **Price Diff Table** — Review Added, Changed, and Removed rows with KPI counters, status/search filters, Decimal price deltas and % change, and formula-safe JSON/CSV export.
 4. **Snapshot History & Export** — Browse atomic UUID snapshots, inspect records, compare any two snapshots, and export full history as JSON or CSV.
+5. **PlumbCenter Provider Sync** — Read-only sync with `~/.plumbnote/providers.json` (`PLUMBNOTE_HOME`) surfacing the active PlumbCenter provider in the status bar without echoing secrets.
 
 ### Installation (Python 3.10+)
 

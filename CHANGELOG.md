@@ -14,7 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **Allowlist & Cache Scanner** — Scan local HTML files or allowlisted URLs on a background Qt worker thread with redirect limits, pacing delay, disk cache, offline/refresh modes, safe SHA-256-scoped cache clearing, and dry-run preview.
   - **Price Diff Table** — KPI summary cards, status/search filtering, color-coded Added/Changed/Removed rows with Decimal price delta and % change, and formula-safe JSON/CSV export.
   - **Snapshot History & Export** — Browse UUID-named snapshots, inspect records, compare any two snapshots using active price fields, and export history to JSON or CSV.
-- **Standalone Windows Packaging** — Top-level `plumbscout_app.py` launcher, multi-resolution `assets/plumbscout.ico` application icon, `build.ps1` PyInstaller build script (`-Clean`, `-OneFile`, `-SmokeTest`, `--noconfirm`), and `scripts/smoke_test_exe.py` offscreen launch verifier.
+- **PlumbCenter Shared Provider Sync** — Read-only sync with `~/.plumbnote/providers.json` (`PLUMBNOTE_HOME` override) displaying active provider/model in the status bar with strict secret sanitization.
+- **Standalone Windows Packaging** — Top-level `plumbscout_app.py` launcher, multi-resolution `assets/plumbscout.ico` application icon, `build.ps1` PyInstaller build script (`-Clean`, `-OneFile`, `-SmokeTest`, `--noconfirm`), and `scripts/smoke_test_exe.py` (`--smoke-test` clean-exit verifier with process-tree cleanup).
 - **CLI Desktop Launcher** — `plumbscout-gui` console/GUI entrypoint and `python -m plumbscout gui` subcommand.
 - **Release Readiness** — `RELEASE_CHECKLIST.md`, packaging/privacy automated tests (`tests/test_packaging.py`), and Linux headless Qt 6 CI matrix (Python 3.10–3.12).
 
