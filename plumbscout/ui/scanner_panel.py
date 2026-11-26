@@ -1,12 +1,11 @@
-"""Allowlisted catalogue scanner panel with cache and snapshot workflow."""
+"""Allowlisted catalogue scanner panel with background worker thread, cache, and snapshot workflow."""
 
 from __future__ import annotations
 
 from datetime import datetime
-from pathlib import Path
 from typing import Any, Dict, Optional
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import QEventLoop, QThread, Signal
 from PySide6.QtWidgets import (
     QCheckBox,
     QDoubleSpinBox,
@@ -16,6 +15,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QListWidget,
+    QMessageBox,
     QPlainTextEdit,
     QPushButton,
     QSpinBox,
@@ -23,19 +23,59 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..config import ConfigValidationError, PlumbScoutConfig, create_default_config
+from ..config import ConfigValidationError, ExtractionConfig, PlumbScoutConfig, create_default_config
 from ..diff_service import run_scan_workflow
 from ..retrieval import Retriever
 
 
+class _ScanWorker(QThread):
+    """Runs run_scan_workflow off the GUI thread so network I/O never freezes the UI."""
+
+    finishedResult = Signal(object)
+    failedError = Signal(str)
+
+    def __init__(
+        self,
+        source: str,
+        config: PlumbScoutConfig,
+        *,
+        offline: bool,
+        refresh: bool,
+        save: bool,
+        parent: Optional[QWidget] = None,
+    ) -> None:
+        super().__init__(parent)
+        self._source = source
+        self._config = config
+        self._offline = offline
+        self._refresh = refresh
+        self._save = save
+
+    def run(self) -> None:
+        try:
+            result = run_scan_workflow(
+                self._source,
+                self._config,
+                offline=self._offline,
+                refresh=self._refresh,
+                save=self._save,
+            )
+            self.finishedResult.emit(result)
+        except Exception as exc:  # noqa: BLE001 — surface workflow errors to UI thread
+            self.failedError.emit(str(exc))
+
+
 class ScannerPanelWidget(QWidget):
-    """Configure retrieval settings, run scans, and stream activity to a log."""
+    """Configure retrieval settings, run scans off the GUI thread, and stream activity to a log."""
 
     scanCompleted = Signal(dict)
+    scanFailed = Signal(str)
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
         self._config: PlumbScoutConfig = create_default_config()
+        self._active_worker: Optional[_ScanWorker] = None
+        self._last_result: Optional[Dict[str, Any]] = None
         self._build_ui()
         self.set_config(self._config)
 
@@ -123,12 +163,12 @@ class ScannerPanelWidget(QWidget):
         self.btn_remove_domain.clicked.connect(self._on_remove_domain)
         self.btn_pick_cache.clicked.connect(self._on_pick_cache)
         self.btn_pick_history.clicked.connect(self._on_pick_history)
-        self.btn_scan_save.clicked.connect(lambda: self.trigger_scan(save=True))
-        self.btn_dry_run.clicked.connect(lambda: self.trigger_scan(save=False))
-        self.btn_clear_cache.clicked.connect(self.clear_cache)
+        self.btn_scan_save.clicked.connect(lambda: self.start_scan_async(save=True))
+        self.btn_dry_run.clicked.connect(lambda: self.start_scan_async(save=False))
+        self.btn_clear_cache.clicked.connect(self._on_clear_cache_clicked)
 
     def set_config(self, cfg: PlumbScoutConfig) -> None:
-        """Populate controls from a PlumbScoutConfig."""
+        """Populate all controls from a PlumbScoutConfig."""
         self._config = cfg
         self.allowlist.clear()
         for domain in sorted(cfg.retrieval.allowlist):
@@ -137,6 +177,14 @@ class ScannerPanelWidget(QWidget):
         self.spin_pacing.setValue(float(cfg.retrieval.pacing_delay))
         self.cache_edit.setText(str(cfg.retrieval.cache_dir or ""))
         self.history_edit.setText(str(cfg.snapshot.history_dir))
+
+    def set_extraction_config(self, extraction: ExtractionConfig) -> None:
+        """Update only extraction config without touching live scanner UI fields."""
+        self._config = PlumbScoutConfig(
+            extraction=extraction,
+            retrieval=self._config.retrieval,
+            snapshot=self._config.snapshot,
+        )
 
     def get_retrieval_and_snapshot_settings(self) -> Dict[str, Any]:
         """Return flat retrieval/snapshot settings from the current form state."""
@@ -159,12 +207,20 @@ class ScannerPanelWidget(QWidget):
         """Set scan source path or URL without opening dialogs."""
         self.source_edit.setText(source)
 
-    def trigger_scan(self, save: bool = True) -> Optional[Dict[str, Any]]:
-        """Run the scan workflow; emit scanCompleted when a result is produced."""
+    def _set_scanning_state(self, scanning: bool) -> None:
+        self.btn_scan_save.setEnabled(not scanning)
+        self.btn_dry_run.setEnabled(not scanning)
+
+    def start_scan_async(self, save: bool = True) -> bool:
+        """Start the scan workflow on a background QThread; returns True if launched."""
+        if self._active_worker is not None and self._active_worker.isRunning():
+            self._log("Scan already in progress.")
+            return False
+
         source = self.source_edit.text().strip()
         if not source:
             self._log("Scan aborted: no source path or URL.")
-            return None
+            return False
 
         settings = self.get_retrieval_and_snapshot_settings()
         flat = {
@@ -186,28 +242,51 @@ class ScannerPanelWidget(QWidget):
             cfg = PlumbScoutConfig.from_dict(flat)
         except ConfigValidationError as exc:
             self._log(f"Scan aborted: {exc}")
-            return None
+            return False
 
         self._config = cfg
+        self._last_result = None
         mode = "save snapshot" if save else "dry-run"
         self._log(f"Starting scan ({mode}): {source}")
+        self._set_scanning_state(True)
 
-        try:
-            result = run_scan_workflow(
-                source,
-                cfg,
-                offline=settings["offline"],
-                refresh=settings["refresh"],
-                save=save,
-            )
-        except Exception as exc:  # noqa: BLE001 — surface workflow errors in log
-            self._log(f"Scan failed: {exc}")
+        worker = _ScanWorker(
+            source,
+            cfg,
+            offline=settings["offline"],
+            refresh=settings["refresh"],
+            save=save,
+            parent=self,
+        )
+        worker.finishedResult.connect(self._on_worker_finished)
+        worker.failedError.connect(self._on_worker_failed)
+        worker.finished.connect(self._on_worker_cleanup)
+        self._active_worker = worker
+        worker.start()
+        return True
+
+    def trigger_scan(self, save: bool = True, wait: bool = True) -> Optional[Dict[str, Any]]:
+        """Launch a scan on the background worker; if wait=True, pump Qt events until complete."""
+        if not self.start_scan_async(save=save):
+            return None
+        if not wait:
             return None
 
+        worker = self._active_worker
+        if worker is not None:
+            loop = QEventLoop(self)
+            worker.finished.connect(loop.quit)
+            if worker.isRunning():
+                loop.exec()
+        return self._last_result
+
+    def _on_worker_finished(self, result: Any) -> None:
+        self._set_scanning_state(False)
         if result is None:
             self._log("Scan failed: workflow returned no result.")
-            return None
-
+            self._last_result = None
+            return
+        self._last_result = result
         diff = result.get("diff") or {}
         counts = diff.get("counts", {})
         self._log(
@@ -217,12 +296,27 @@ class ScannerPanelWidget(QWidget):
             + (f", snapshot={result.get('snapshot_id')}" if result.get("saved") else "")
         )
         self.scanCompleted.emit(result)
-        return result
 
-    def clear_cache(self) -> None:
-        """Clear the retrieval disk cache for the current cache directory."""
+    def _on_worker_failed(self, error_message: str) -> None:
+        self._set_scanning_state(False)
+        self._last_result = None
+        self._log(f"Scan failed: {error_message}")
+        self.scanFailed.emit(error_message)
+
+    def _on_worker_cleanup(self) -> None:
+        self._set_scanning_state(False)
+        worker = self._active_worker
+        self._active_worker = None
+        if worker is not None:
+            worker.deleteLater()
+
+    def clear_cache(self) -> int:
+        """Remove only PlumbScout SHA-256 cache entries in cache_dir (no confirmation dialog)."""
         settings = self.get_retrieval_and_snapshot_settings()
         cache_dir = settings.get("cache_dir") or ""
+        if not cache_dir:
+            self._log("Clear cache skipped: no cache directory configured.")
+            return 0
         flat = {
             "schema": dict(self._config.extraction.schema),
             "required_fields": sorted(self._config.extraction.required_fields),
@@ -239,10 +333,28 @@ class ScannerPanelWidget(QWidget):
         }
         try:
             cfg = PlumbScoutConfig.from_dict(flat)
-            Retriever(cfg.retrieval).clear_cache()
-            self._log("Cache cleared.")
+            removed = Retriever(cfg.retrieval).clear_cache()
+            self._log(f"Cache cleared ({removed} cache file(s) removed from {cache_dir}).")
+            return removed
         except (ConfigValidationError, OSError) as exc:
             self._log(f"Clear cache failed: {exc}")
+            return 0
+
+    def _on_clear_cache_clicked(self) -> None:
+        cache_dir = self.cache_edit.text().strip()
+        if not cache_dir:
+            self._log("Clear cache skipped: no cache directory configured.")
+            return
+        answer = QMessageBox.question(
+            self,
+            "Confirm Clear Cache",
+            f"Remove PlumbScout cache entries (*.json SHA-256 cache files) from:\n\n{cache_dir}\n\n"
+            "Unrelated files in this folder will not be deleted.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer == QMessageBox.StandardButton.Yes:
+            self.clear_cache()
 
     def _log(self, message: str) -> None:
         stamp = datetime.now().strftime("%H:%M:%S")

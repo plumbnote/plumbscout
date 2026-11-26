@@ -167,7 +167,8 @@ class DiffPanelWidget(QWidget):
             if fmt_l == "json"
             else export_diff_csv(self._diff_result)
         )
-        Path(path).write_text(content, encoding="utf-8")
+        with open(path, "w", encoding="utf-8", newline="") as f:
+            f.write(content)
 
     def _export_dialog(self, fmt: str) -> None:
         if fmt == "json":

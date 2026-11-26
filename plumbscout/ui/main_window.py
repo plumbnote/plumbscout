@@ -149,6 +149,7 @@ class PlumbScoutMainWindow(QMainWindow):
         self.addToolBar(toolbar)
 
     def _connect_signals(self) -> None:
+        self.schema_mapper.set_config_provider(self._build_merged_config)
         self.schema_mapper.configChanged.connect(self._on_schema_config_changed)
         self.scanner_panel.scanCompleted.connect(self._on_scan_completed)
         self.history_panel.compareRequested.connect(self._on_history_compare_requested)
@@ -166,7 +167,7 @@ class PlumbScoutMainWindow(QMainWindow):
         self._config = config
         self.schema_mapper.set_config(config)
         self.scanner_panel.set_config(config)
-        self.history_panel.set_history_dir(config.snapshot.history_dir)
+        self.history_panel.set_config(config)
         self.history_panel.refresh_history()
         self.set_status("Configuration applied.")
 
@@ -238,12 +239,34 @@ class PlumbScoutMainWindow(QMainWindow):
         return self._config
 
     def _on_schema_config_changed(self, cfg: PlumbScoutConfig) -> None:
-        self._config = cfg
-        self.scanner_panel.set_config(cfg)
-        self.history_panel.set_history_dir(cfg.snapshot.history_dir)
+        # Merge ONLY extraction fields from cfg with live scanner retrieval/snapshot settings
+        settings = self.scanner_panel.get_retrieval_and_snapshot_settings()
+        merged_dict: Dict[str, Any] = {
+            "schema": dict(cfg.extraction.schema),
+            "required_fields": sorted(cfg.extraction.required_fields),
+            "price_fields": sorted(cfg.extraction.price_fields),
+            "unique_key_fields": sorted(cfg.extraction.unique_key_fields),
+            "column_indexes": dict(cfg.extraction.column_indexes),
+            "allowlist": settings.get("allowlist", sorted(self._config.retrieval.allowlist)),
+            "max_redirects": settings.get("max_redirects", self._config.retrieval.max_redirects),
+            "pacing_delay": settings.get("pacing_delay", self._config.retrieval.pacing_delay),
+            "cache_dir": settings.get("cache_dir", str(self._config.retrieval.cache_dir or "")),
+            "history_dir": settings.get("history_dir", str(self._config.snapshot.history_dir)),
+            "export_formats": sorted(self._config.snapshot.export_formats),
+            "deterministic_reporting": self._config.snapshot.deterministic_reporting,
+        }
+        try:
+            merged = PlumbScoutConfig.from_dict(merged_dict)
+        except ConfigValidationError as exc:
+            self.set_status(f"Config error: {exc}")
+            return
+        self._config = merged
+        self.schema_mapper._base_config = merged
+        self.scanner_panel.set_extraction_config(merged.extraction)
+        self.history_panel.set_config(merged)
         self.set_status(
-            f"Schema updated ({len(cfg.extraction.schema)} fields, "
-            f"keys: {', '.join(sorted(cfg.extraction.unique_key_fields))})."
+            f"Schema updated ({len(merged.extraction.schema)} fields, "
+            f"keys: {', '.join(sorted(merged.extraction.unique_key_fields))})."
         )
 
     def _on_scan_completed(self, result: Dict[str, Any]) -> None:
@@ -258,9 +281,13 @@ class PlumbScoutMainWindow(QMainWindow):
             )
             self.tabs.setCurrentIndex(self.TAB_DIFF)
         if result.get("saved"):
-            settings = self.scanner_panel.get_retrieval_and_snapshot_settings()
-            if settings.get("history_dir"):
-                self.history_panel.set_history_dir(settings["history_dir"])
+            try:
+                merged = self._build_merged_config()
+                self.history_panel.set_config(merged)
+            except ConfigValidationError:
+                settings = self.scanner_panel.get_retrieval_and_snapshot_settings()
+                if settings.get("history_dir"):
+                    self.history_panel.set_history_dir(settings["history_dir"])
             self.history_panel.refresh_history()
 
     def _on_history_compare_requested(self, diff_result: Dict[str, Any]) -> None:

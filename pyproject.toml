@@ -7,7 +7,7 @@ name = "plumbscout"
 version = "1.0.0"
 description = "Native Qt 6 desktop app and CLI for structured HTML table extraction and supplier price change detection"
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 license = {file = "LICENSE"}
 authors = [{name = "Plumbnote"}]
 dependencies = [

@@ -51,5 +51,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - None
 
-[1.0.0]: https://github.com/plumbnote/plumbscout/releases/tag/v1.0.0
-[0.1.0]: https://github.com/plumbnote/plumbscout/releases/tag/v0.1.0
+[1.0.0]: https://github.com/stepan4002/plumbscout/releases/tag/v1.0.0
+[0.1.0]: https://github.com/stepan4002/plumbscout/releases/tag/v0.1.0

@@ -74,6 +74,11 @@ class HistoryPanelWidget(QWidget):
         self.btn_export_csv.clicked.connect(lambda: self._export_dialog("csv"))
         self.snapshots_table.itemSelectionChanged.connect(self._on_snapshot_selection)
 
+    def set_config(self, cfg: PlumbScoutConfig) -> None:
+        """Update active configuration (including extraction price_fields and history_dir)."""
+        self._config = cfg
+        self._history_dir = cfg.snapshot.history_dir
+
     def set_history_dir(self, path) -> None:
         """Point history storage at path and refresh the listing."""
         self._history_dir = Path(path)
@@ -148,7 +153,8 @@ class HistoryPanelWidget(QWidget):
         """Export aggregated history JSON or CSV to path."""
         history = SnapshotHistory(self._config.snapshot)
         content = history.export_json() if fmt.lower() == "json" else history.export_csv()
-        Path(path).write_text(content, encoding="utf-8")
+        with open(path, "w", encoding="utf-8", newline="") as f:
+            f.write(content)
 
     def _fill_records_table(self, records: List[Dict[str, Any]]) -> None:
         if not records:

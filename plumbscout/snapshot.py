@@ -201,10 +201,22 @@ class SnapshotHistory:
             return ""
         fieldnames = list(rows[0].keys())
         output = io.StringIO()
-        writer = csv.DictWriter(output, fieldnames=fieldnames, extrasaction="ignore", restval="")
+        writer = csv.DictWriter(
+            output,
+            fieldnames=fieldnames,
+            extrasaction="ignore",
+            restval="",
+            lineterminator="\n",
+        )
         writer.writeheader()
         for row in rows:
-            writer.writerow({k: str(v) if v is not None else "" for k, v in row.items()})
+            sanitized = {}
+            for k, v in row.items():
+                text = str(v) if v is not None else ""
+                if text and text[0] in ("=", "+", "-", "@", "\t", "\r"):
+                    text = "'" + text
+                sanitized[k] = text
+            writer.writerow(sanitized)
         return output.getvalue()
 
     # ------------------------------------------------------------------

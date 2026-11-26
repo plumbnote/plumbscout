@@ -9,10 +9,10 @@ from typing import Optional, Sequence
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication
 
-from . import __version__
-from .config import PlumbScoutConfig, create_default_config
-from .ui.main_window import PlumbScoutMainWindow
-from .ui.theme import apply_theme
+from plumbscout import __version__
+from plumbscout.config import PlumbScoutConfig, create_default_config
+from plumbscout.ui.main_window import PlumbScoutMainWindow
+from plumbscout.ui.theme import apply_theme
 
 
 def _resolve_asset(relative: str) -> Path:

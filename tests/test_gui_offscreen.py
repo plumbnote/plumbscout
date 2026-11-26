@@ -156,3 +156,156 @@ def test_scanner_disallowed_url_handled_without_crash(window: PlumbScoutMainWind
 def test_load_demo_example(window: PlumbScoutMainWindow):
     window.load_demo_example()
     assert window.tabs.count() == 4
+
+
+def test_b2_clear_cache_preserves_unrelated_files_and_empty_dir_noop(window: PlumbScoutMainWindow, tmp_path: Path):
+    cache_dir = tmp_path / "mixed_cache"
+    cache_dir.mkdir()
+    # Unrelated user files that MUST survive
+    (cache_dir / "invoice.pdf").write_bytes(b"%PDF-1.4")
+    (cache_dir / "notes.txt").write_text("keep me", encoding="utf-8")
+    (cache_dir / "config.json").write_text("{}", encoding="utf-8")
+    # Valid 64-hex SHA-256 cache file that SHOULD be removed
+    cache_file = cache_dir / ("a" * 64 + ".json")
+    cache_file.write_text('{"content": "<table></table>"}', encoding="utf-8")
+
+    window.scanner_panel.cache_edit.setText(str(cache_dir))
+    removed = window.scanner_panel.clear_cache()
+    assert removed == 1
+    assert not cache_file.exists()
+    assert (cache_dir / "invoice.pdf").exists()
+    assert (cache_dir / "notes.txt").exists()
+    assert (cache_dir / "config.json").exists()
+
+    # Empty cache_dir does not report success
+    window.scanner_panel.cache_edit.setText("")
+    removed_empty = window.scanner_panel.clear_cache()
+    assert removed_empty == 0
+    assert "skipped" in window.scanner_panel.log.toPlainText().lower()
+
+
+def test_b3_editing_schema_preserves_scanner_settings_and_saves_merged(window: PlumbScoutMainWindow, tmp_path: Path):
+    custom_cache = str(tmp_path / "custom_cache")
+    custom_history = str(tmp_path / "custom_history")
+    window.scanner_panel.allowlist.clear()
+    window.scanner_panel.allowlist.addItem("supplier.example.org")
+    window.scanner_panel.spin_pacing.setValue(5.0)
+    window.scanner_panel.cache_edit.setText(custom_cache)
+    window.scanner_panel.history_edit.setText(custom_history)
+
+    # Toggle a schema checkbox (triggers _on_schema_config_changed)
+    cb = window.schema_mapper._checkbox_at(1, 3)
+    cb.setChecked(not cb.isChecked())
+
+    settings = window.scanner_panel.get_retrieval_and_snapshot_settings()
+    assert settings["allowlist"] == ["supplier.example.org"]
+    assert settings["pacing_delay"] == 5.0
+    assert settings["cache_dir"] == custom_cache
+    assert settings["history_dir"] == custom_history
+
+    # Schema tab Save Config JSON must persist the live merged settings
+    saved_cfg = tmp_path / "merged.json"
+    window.schema_mapper.save_config_to_file(str(saved_cfg))
+    data = json.loads(saved_cfg.read_text(encoding="utf-8"))
+    assert data["allowlist"] == ["supplier.example.org"]
+    assert data["pacing_delay"] == 5.0
+    assert data["history_dir"] == custom_history
+
+
+def test_b4_history_compare_uses_configured_non_default_price_field(qapp, tmp_path: Path):
+    cfg = PlumbScoutConfig.from_dict(
+        {
+            "schema": {"sku": "str", "unit_cost": "decimal"},
+            "required_fields": ["sku", "unit_cost"],
+            "price_fields": ["unit_cost"],
+            "unique_key_fields": ["sku"],
+            "column_indexes": {},
+            "allowlist": [],
+            "max_redirects": 3,
+            "pacing_delay": 0.0,
+            "cache_dir": str(tmp_path / "cache"),
+            "history_dir": str(tmp_path / "history"),
+            "export_formats": ["json", "csv"],
+            "deterministic_reporting": True,
+        }
+    )
+    win = create_main_window(config=cfg)
+    try:
+        html_file = tmp_path / "cat.html"
+        html_file.write_text("<table><tr><td>A-1</td><td>10.00</td></tr></table>", encoding="utf-8")
+        win.scanner_panel.set_source(str(html_file))
+        res1 = win.scanner_panel.trigger_scan(save=True)
+        assert res1 is not None
+
+        html_file.write_text("<table><tr><td>A-1</td><td>12.50</td></tr></table>", encoding="utf-8")
+        res2 = win.scanner_panel.trigger_scan(save=True)
+        assert res2 is not None
+
+        win.history_panel.refresh_history()
+        assert win.history_panel.snapshots_table.rowCount() == 2
+        win.history_panel.snapshots_table.selectAll()
+        diff = win.history_panel.compare_selected_snapshots()
+        assert diff is not None
+        assert len(diff["rows"]) == 1
+        assert "unit_cost" in diff["rows"][0]["price_deltas"]
+        assert diff["rows"][0]["price_deltas"]["unit_cost"]["delta"] == "2.5"
+        assert diff["rows"][0]["price_deltas"]["unit_cost"]["percent"] == 25.0
+    finally:
+        win.close()
+
+
+def test_b5_csv_exports_have_clean_line_endings_and_sanitize_formulas(window: PlumbScoutMainWindow, tmp_path: Path):
+    html_file = tmp_path / "formula.html"
+    html_file.write_text(
+        "<table><tr><td>=CMD|'/C calc'!A0</td><td>20.00</td></tr></table>",
+        encoding="utf-8",
+    )
+    window.scanner_panel.set_source(str(html_file))
+    res = window.scanner_panel.trigger_scan(save=True)
+    assert res is not None
+
+    diff_csv = tmp_path / "diff.csv"
+    hist_csv = tmp_path / "hist.csv"
+    window.diff_panel.export_diff_to_file(str(diff_csv), "csv")
+    window.history_panel.export_history_to_file(str(hist_csv), "csv")
+
+    diff_bytes = diff_csv.read_bytes()
+    hist_bytes = hist_csv.read_bytes()
+    assert b"\r\r\n" not in diff_bytes
+    assert b"\r\r\n" not in hist_bytes
+    assert b"'=CMD" in diff_bytes
+    assert b"'=CMD" in hist_bytes
+
+
+def test_b6_scan_runs_on_background_thread_and_toggles_buttons(window: PlumbScoutMainWindow, tmp_path: Path, monkeypatch):
+    import threading
+    from plumbscout.ui import scanner_panel as sp_mod
+
+    main_thread_id = threading.get_ident()
+    observed = {}
+    orig_workflow = sp_mod.run_scan_workflow
+
+    def wrapped_workflow(*args, **kwargs):
+        observed["worker_thread_id"] = threading.get_ident()
+        observed["btn_disabled_during_run"] = not window.scanner_panel.btn_scan_save.isEnabled()
+        return orig_workflow(*args, **kwargs)
+
+    monkeypatch.setattr(sp_mod, "run_scan_workflow", wrapped_workflow)
+    html_file = tmp_path / "threaded.html"
+    html_file.write_text(DEMO_HTML_V1, encoding="utf-8")
+    window.scanner_panel.set_source(str(html_file))
+    res = window.scanner_panel.trigger_scan(save=False)
+
+    assert res is not None
+    assert observed["worker_thread_id"] != main_thread_id
+    assert observed["btn_disabled_during_run"] is True
+    assert window.scanner_panel.btn_scan_save.isEnabled() is True
+
+
+def test_small_non_utf8_html_handled_cleanly(window: PlumbScoutMainWindow, tmp_path: Path):
+    bad_file = tmp_path / "latin1.html"
+    bad_file.write_bytes(b"\xff\xfe<table><tr><td>\x80</td></tr></table>")
+    ok = window.schema_mapper.load_html_file(str(bad_file))
+    assert ok is False
+    assert "failed to load" in window.schema_mapper.validation_label.text().lower()
+

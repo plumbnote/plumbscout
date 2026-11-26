@@ -47,9 +47,14 @@ class SchemaMapperWidget(QWidget):
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
         self._base_config: PlumbScoutConfig = create_default_config()
+        self._config_provider = None
         self._html_text = ""
         self._build_ui()
         self.set_config(self._base_config)
+
+    def set_config_provider(self, provider) -> None:
+        """Register a callback returning the active merged PlumbScoutConfig for saving."""
+        self._config_provider = provider
 
     def _build_ui(self) -> None:
         root = QVBoxLayout(self)
@@ -140,10 +145,15 @@ class SchemaMapperWidget(QWidget):
         self.html_editor.setPlainText(html)
         self.htmlLoaded.emit(html)
 
-    def load_html_file(self, path: str) -> None:
-        """Read HTML from disk into the editor (no file dialogs)."""
-        text = Path(path).read_text(encoding="utf-8")
+    def load_html_file(self, path: str) -> bool:
+        """Read UTF-8 HTML from disk into the editor (no file dialogs)."""
+        try:
+            text = Path(path).read_text(encoding="utf-8")
+        except (UnicodeDecodeError, OSError) as exc:
+            self.validation_label.setText(f"Validation: failed to load HTML — {exc}")
+            return False
         self.load_html_text(text)
+        return True
 
     def run_preview(self) -> List[Dict[str, Any]]:
         """Run extraction against current HTML and schema; return record dicts."""
@@ -152,6 +162,9 @@ class SchemaMapperWidget(QWidget):
 
     def save_config_to_file(self, path: str) -> None:
         """Write flat JSON config to path (no dialogs)."""
+        if self._config_provider is not None:
+            merged_cfg = self._config_provider()
+            self._base_config = merged_cfg
         data = self._merge_flat_config(self._extraction_flat_dict())
         Path(path).write_text(json.dumps(data, indent=2), encoding="utf-8")
 

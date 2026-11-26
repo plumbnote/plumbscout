@@ -165,6 +165,13 @@ def _format_price_column(price_deltas: Dict[str, Dict[str, Any]], key: str) -> s
     return json.dumps(payload, sort_keys=True)
 
 
+def _sanitize_csv_cell(value: str) -> str:
+    """Neutralize spreadsheet formula injection for scraped/text CSV cells."""
+    if value and value[0] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + value
+    return value
+
+
 def export_diff_csv(diff_result: Dict[str, Any]) -> str:
     """Serialize diff rows as CSV.
 
@@ -186,10 +193,10 @@ def export_diff_csv(diff_result: Dict[str, Any]) -> str:
         deltas = row.get("price_deltas") or {}
         writer.writerow({
             "status": row.get("status", ""),
-            "unique_key": row.get("unique_key", ""),
-            "changed_fields": "|".join(row.get("changed_fields") or []),
-            "previous_json": json.dumps(row.get("previous_data") or {}, sort_keys=True),
-            "current_json": json.dumps(row.get("current_data") or {}, sort_keys=True),
+            "unique_key": _sanitize_csv_cell(str(row.get("unique_key", ""))),
+            "changed_fields": _sanitize_csv_cell("|".join(row.get("changed_fields") or [])),
+            "previous_json": _sanitize_csv_cell(json.dumps(row.get("previous_data") or {}, sort_keys=True)),
+            "current_json": _sanitize_csv_cell(json.dumps(row.get("current_data") or {}, sort_keys=True)),
             "price_delta": _format_price_column(deltas, "delta"),
             "price_percent": _format_price_column(deltas, "percent"),
         })
