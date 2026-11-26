@@ -9,9 +9,11 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
+from urllib.parse import urlsplit, urlunsplit
 
 PLUMBCENTER = "plumbcenter"
 APP_ID = "plumbscout"
@@ -181,6 +183,41 @@ def _as_bool(value: Any, default: bool = False) -> bool:
     return default
 
 
+_ENV_VAR_RE = re.compile(r"^[A-Z][A-Z0-9_]{0,63}$")
+_PROVIDER_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+
+
+def _sanitize_base_url(raw_url: str) -> str:
+    """Strip credentials (userinfo), query strings, and fragments from a URL."""
+    text = (raw_url or "").strip()
+    if not text:
+        return ""
+    try:
+        parts = urlsplit(text)
+    except ValueError:
+        return ""
+    if parts.scheme.lower() not in ("http", "https") or not parts.hostname:
+        return ""
+    host = parts.hostname
+    if ":" in host and not host.startswith("["):
+        host = f"[{host}]"
+    try:
+        port = parts.port
+    except ValueError:
+        return ""
+    netloc = f"{host}:{port}" if port is not None else host
+    return urlunsplit((parts.scheme.lower(), netloc, parts.path.rstrip("/"), "", ""))
+
+
+def _sanitize_key_env(raw_env: str, fallback: str) -> str:
+    """Allow only valid uppercase environment variable names (never raw secrets)."""
+    candidate = (raw_env or "").strip()
+    if candidate and _ENV_VAR_RE.fullmatch(candidate):
+        return candidate
+    fb = (fallback or "").strip()
+    return fb if fb and _ENV_VAR_RE.fullmatch(fb) else ""
+
+
 def _parse_provider(fallback_id: str, raw: Dict[str, Any]) -> Optional[Provider]:
     provider_id = str(raw.get("id") or fallback_id).strip()
     if not provider_id or _is_secret_key(provider_id):
@@ -189,11 +226,12 @@ def _parse_provider(fallback_id: str, raw: Dict[str, Any]) -> Optional[Provider]
     catalog = _CATALOG.get(provider_type, {})
     name = str(raw.get("name") or catalog.get("name") or provider_id).strip() or provider_id
     enabled = _as_bool(raw.get("enabled"), default=False)
-    base_url = str(raw.get("base_url") or raw.get("url") or catalog.get("base_url") or "").strip()
+    raw_base_url = str(raw.get("base_url") or raw.get("url") or catalog.get("base_url") or "").strip()
+    base_url = _sanitize_base_url(raw_base_url) or _sanitize_base_url(str(catalog.get("base_url") or ""))
     default_model = str(
         raw.get("default_model") or raw.get("model") or catalog.get("default_model") or ""
     ).strip()
-    key_env = str(raw.get("key_env") or catalog.get("key_env") or "").strip()
+    key_env = _sanitize_key_env(str(raw.get("key_env") or ""), str(catalog.get("key_env") or ""))
     needs_key = _as_bool(
         raw.get("needs_key"),
         default=bool(catalog.get("needs_key", provider_type != "ollama")),
@@ -226,16 +264,10 @@ def _load_model(path: Optional[str | Path] = None) -> Tuple[Dict[str, Provider],
         return {}, {}, 1
 
     try:
-        version = int(data.get("version", 1))
-    except (TypeError, ValueError):
+        raw_ver = data.get("version", 1)
+        version = int(raw_ver) if not isinstance(raw_ver, bool) else 1
+    except (TypeError, ValueError, OverflowError):
         version = 1
-
-    raw_defaults = data.get("defaults")
-    defaults: Dict[str, str] = {}
-    if isinstance(raw_defaults, dict):
-        for k, v in raw_defaults.items():
-            if isinstance(k, str) and isinstance(v, str) and v.strip():
-                defaults[k.strip()] = v.strip()
 
     raw_providers = data.get("providers")
     entries: List[Tuple[str, Dict[str, Any]]] = []
@@ -257,6 +289,32 @@ def _load_model(path: Optional[str | Path] = None) -> Tuple[Dict[str, Provider],
         parsed = _parse_provider(key, item)
         if parsed is not None:
             providers[parsed.id] = parsed
+
+    known_refs = {
+        ref.lower()
+        for p in providers.values()
+        for ref in (p.id, p.name, p.type)
+        if ref
+    } | set(SUPPORTED_TYPES)
+
+    raw_defaults = data.get("defaults")
+    defaults: Dict[str, str] = {}
+    if isinstance(raw_defaults, dict):
+        for k, v in raw_defaults.items():
+            if not isinstance(k, str) or not isinstance(v, str):
+                continue
+            key_clean = k.strip()
+            val_clean = v.strip()
+            if (
+                key_clean
+                and val_clean
+                and not _is_secret_key(key_clean)
+                and not _is_secret_key(val_clean)
+                and _PROVIDER_ID_RE.fullmatch(val_clean)
+                and val_clean.lower() in known_refs
+            ):
+                defaults[key_clean] = val_clean
+
     return providers, defaults, version
 
 

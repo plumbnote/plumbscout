@@ -99,3 +99,56 @@ def test_main_window_sync_plumbcenter_providers_updates_status_bar(tmp_path: Pat
         assert "Ollama" in win._provider_label.text()
     finally:
         win.close()
+
+
+def test_p1_strips_secrets_from_defaults_base_url_and_key_env(tmp_path: Path):
+    pfile = tmp_path / "providers.json"
+    pfile.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "defaults": {
+                    "plumbscout": "openai",
+                    "api_key": "sk-default-key-leak",
+                    "other": "sk-unknown-raw-secret",
+                },
+                "providers": {
+                    "openai": {
+                        "enabled": True,
+                        "base_url": "https://user:sk-url-pass-leak@api.openai.com/v1?api_key=sk-query-leak#frag",
+                        "key_env": "sk-key-env-raw-secret",
+                        "default_model": "gpt-4.1-mini",
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    loaded = load_providers(pfile)
+    dumped = json.dumps(loaded)
+    assert "sk-default-key-leak" not in dumped
+    assert "sk-unknown-raw-secret" not in dumped
+    assert "sk-url-pass-leak" not in dumped
+    assert "sk-query-leak" not in dumped
+    assert "sk-key-env-raw-secret" not in dumped
+    assert loaded["defaults"] == {"plumbscout": "openai"}
+    assert loaded["providers"]["openai"]["base_url"] == "https://api.openai.com/v1"
+    assert loaded["providers"]["openai"]["key_env"] == "OPENAI_API_KEY"
+
+
+def test_p2_overflow_version_does_not_crash_loader_or_window(monkeypatch, tmp_path: Path):
+    pfile = tmp_path / "providers.json"
+    pfile.write_text('{"version": 1e999, "providers": {"ollama": {"enabled": true}}}', encoding="utf-8")
+    monkeypatch.setenv("PLUMBNOTE_HOME", str(tmp_path))
+
+    loaded = load_providers(pfile)
+    assert loaded["version"] == 1
+    assert "ollama" in loaded["providers"]
+
+    create_application(["plumbscout-test"])
+    win = create_main_window()
+    try:
+        assert "Ollama" in win._provider_label.text()
+    finally:
+        win.close()

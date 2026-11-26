@@ -227,7 +227,16 @@ class PlumbScoutMainWindow(QMainWindow):
 
     def sync_plumbcenter_providers(self, path: Optional[str | Path] = None) -> Dict[str, Any]:
         """Read shared PlumbCenter provider metadata and update the status bar indicator."""
-        summary = sync_provider_summary(path)
+        try:
+            summary = sync_provider_summary(path)
+        except Exception:
+            summary = {
+                "path": str(path or ""),
+                "found": False,
+                "enabled_ids": [],
+                "active": None,
+                "label": "PlumbCenter: Unavailable",
+            }
         self._provider_summary = summary
         self._provider_label.setText(summary["label"])
         return summary
