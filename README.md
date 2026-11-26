@@ -2,15 +2,58 @@
 
 ![PlumbScout — Catch changes in a catalogue](assets/logo.png)
 
-![web-data](https://img.shields.io/badge/web--data-DBCF77?style=flat-square) ![structured-data](https://img.shields.io/badge/structured--data-DBCF77?style=flat-square) ![change-detection](https://img.shields.io/badge/change--detection-DBCF77?style=flat-square)
+![web-data](https://img.shields.io/badge/web--data-DBCF77?style=flat-square) ![structured-data](https://img.shields.io/badge/structured--data-DBCF77?style=flat-square) ![change-detection](https://img.shields.io/badge/change--detection-DBCF77?style=flat-square) ![native-app](https://img.shields.io/badge/native--app-PySide6%20Qt%206-green?style=flat-square)
 
 ## Structured extraction and change detection
 
 A supplier changes one price on a catalogue page. Extract the rows from a saved HTML table, validate the prices, and compare them with the previous snapshot.
 
+## PlumbScout 1.0.0 Native Desktop Application
+
+PlumbScout 1.0.0 introduces a native PySide6 Qt 6 desktop application with a modern GUI.
+
+### Views
+
+1. **Schema Mapper** - Map HTML table fields to declared types (str, int, float, decimal) with optional column indexes and composite unique keys
+2. **Allowlist/Cache Scanner** - Scan source URLs and manage the allowlist
+3. **Price Diff Table** - Visual comparison table showing added, changed, and removed prices
+4. **Snapshot History** - UUID-based snapshots with atomic writes and latest snapshot lookup
+
+### Launch Commands
+
+Launch the desktop application via CLI:
+
+```sh
+plumbscout-gui
+```
+
+Or use Python directly:
+
+```sh
+python -m plumbscout gui
+```
+
+### Build the Desktop App
+
+Build the native Windows executable using PyInstaller:
+
+```powershell
+.\build.ps1              # Build with default settings
+.\build.ps1 -Clean       # Clean build artifacts
+.\build.ps1 -OneFile     # Build as single executable
+```
+
+### Testing
+
+Run tests in offscreen mode (Linux CI):
+
+```sh
+QT_QPA_PLATFORM=offscreen pytest tests/ -v
+```
+
 ## See it run
 
-From the repository root, run the preview with Python 3.8 or newer. It uses the standard library and a local fixture.
+From the repository root, run the preview with Python 3.10 or newer. It uses the standard library and a local fixture.
 
 ```sh
 python demo/run.py
