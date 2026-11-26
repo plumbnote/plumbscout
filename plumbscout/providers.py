@@ -334,6 +334,23 @@ def list_providers(path: Optional[str | Path] = None) -> List[str]:
     return [p.id for p in providers.values() if p.enabled]
 
 
+def _match_provider(
+    providers: Dict[str, Provider],
+    wanted: str,
+    *,
+    enabled_only: bool = False,
+) -> Optional[Provider]:
+    target = wanted.strip().lower()
+    if not target:
+        return None
+    candidates = [p for p in providers.values() if not enabled_only or p.enabled]
+    for attr in ("id", "name", "type"):
+        for p in candidates:
+            if getattr(p, attr, "").lower() == target:
+                return p
+    return None
+
+
 def get_provider(
     name: Optional[str] = None,
     path: Optional[str | Path] = None,
@@ -346,19 +363,15 @@ def get_provider(
     if name is None or name.strip().lower() in {PLUMBCENTER, APP_ID, "default"}:
         preferred = defaults.get(APP_ID)
         if preferred:
-            for p in providers.values():
-                if p.enabled and preferred.lower() in (p.id.lower(), p.name.lower(), p.type.lower()):
-                    return p
+            found = _match_provider(providers, preferred, enabled_only=True)
+            if found is not None:
+                return found
         for p in providers.values():
             if p.enabled:
                 return p
         return None
 
-    wanted = name.strip().lower()
-    for p in providers.values():
-        if wanted in (p.id.lower(), p.name.lower(), p.type.lower()):
-            return p
-    return None
+    return _match_provider(providers, name, enabled_only=False)
 
 
 def sync_provider_summary(path: Optional[str | Path] = None) -> Dict[str, Any]:

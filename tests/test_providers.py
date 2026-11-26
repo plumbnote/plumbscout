@@ -91,6 +91,7 @@ def test_main_window_sync_plumbcenter_providers_updates_status_bar(tmp_path: Pat
         ),
         encoding="utf-8",
     )
+    app = create_application(["plumbscout-test"])
     win = create_main_window()
     try:
         summary = win.sync_plumbcenter_providers(pfile)
@@ -99,6 +100,8 @@ def test_main_window_sync_plumbcenter_providers_updates_status_bar(tmp_path: Pat
         assert "Ollama" in win._provider_label.text()
     finally:
         win.close()
+        win.deleteLater()
+        app.processEvents()
 
 
 def test_p1_strips_secrets_from_defaults_base_url_and_key_env(tmp_path: Path):
@@ -146,9 +149,11 @@ def test_p2_overflow_version_does_not_crash_loader_or_window(monkeypatch, tmp_pa
     assert loaded["version"] == 1
     assert "ollama" in loaded["providers"]
 
-    create_application(["plumbscout-test"])
+    app = create_application(["plumbscout-test"])
     win = create_main_window()
     try:
         assert "Ollama" in win._provider_label.text()
     finally:
         win.close()
+        win.deleteLater()
+        app.processEvents()

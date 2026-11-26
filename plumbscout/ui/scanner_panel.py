@@ -5,8 +5,9 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Dict, Optional
 
-from PySide6.QtCore import QEventLoop, QThread, Signal
+from PySide6.QtCore import QThread, Signal
 from PySide6.QtWidgets import (
+    QApplication,
     QCheckBox,
     QDoubleSpinBox,
     QFileDialog,
@@ -283,13 +284,11 @@ class ScannerPanelWidget(QWidget):
                 sig.disconnect(slot)
             except (RuntimeError, TypeError):
                 pass
-        if worker.isRunning():
-            worker.wait()
+        worker.wait()
         self._active_worker = None
-        worker.deleteLater()
 
     def trigger_scan(self, save: bool = True, wait: bool = True) -> Optional[Dict[str, Any]]:
-        """Launch a scan on the background worker; if wait=True, pump Qt events until complete."""
+        """Launch a scan on the background worker; if wait=True, wait without a nested event loop."""
         if not self.start_scan_async(save=save):
             return None
         if not wait:
@@ -297,10 +296,10 @@ class ScannerPanelWidget(QWidget):
 
         worker = self._active_worker
         if worker is not None:
-            loop = QEventLoop(self)
-            worker.finished.connect(loop.quit)
-            if worker.isRunning():
-                loop.exec()
+            worker.wait()
+            app = QApplication.instance()
+            if app is not None:
+                app.processEvents()
         return self._last_result
 
     def _on_worker_finished(self, result: Any) -> None:
@@ -329,9 +328,8 @@ class ScannerPanelWidget(QWidget):
     def _on_worker_cleanup(self) -> None:
         self._set_scanning_state(False)
         worker = self._active_worker
-        self._active_worker = None
-        if worker is not None:
-            worker.deleteLater()
+        if worker is not None and worker.isFinished():
+            self._active_worker = None
 
     def clear_cache(self) -> int:
         """Remove only PlumbScout SHA-256 cache entries in cache_dir (no confirmation dialog)."""
