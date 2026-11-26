@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 from typing import Optional, Sequence
 
+from PySide6.QtCore import QTimer
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication
 
@@ -33,8 +34,11 @@ def create_application(argv: Optional[Sequence[str]] = None) -> QApplication:
     app.setApplicationVersion(__version__)
     app.setOrganizationName("Plumbnote")
 
+    ico_path = _resolve_asset("assets/plumbscout.ico")
     logo_path = _resolve_asset("assets/logo.png")
-    if logo_path.exists():
+    if ico_path.exists():
+        app.setWindowIcon(QIcon(str(ico_path)))
+    elif logo_path.exists():
         app.setWindowIcon(QIcon(str(logo_path)))
 
     apply_theme(app)
@@ -47,10 +51,26 @@ def create_main_window(config: Optional[PlumbScoutConfig] = None) -> PlumbScoutM
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
-    """Launch the PlumbScout native Qt 6 desktop application."""
-    app = create_application(argv)
+    """Launch the PlumbScout native Qt 6 desktop application.
+
+    Pass ``--smoke-test`` to build and show the main window, then quit cleanly
+    via a QTimer and exit 0 (used by PyInstaller executable verification).
+    """
+    raw_args = list(argv) if argv is not None else sys.argv[1:]
+    smoke_test = "--smoke-test" in raw_args
+    qt_argv = [sys.argv[0], *[a for a in raw_args if a != "--smoke-test"]]
+
+    app = create_application(qt_argv)
     window = create_main_window()
     window.show()
+
+    if smoke_test:
+        def _finish_smoke() -> None:
+            window.close()
+            app.quit()
+
+        QTimer.singleShot(250, _finish_smoke)
+
     return app.exec()
 
 
