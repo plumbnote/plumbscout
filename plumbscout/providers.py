@@ -156,6 +156,37 @@ def default_providers_path() -> Path:
     return Path.home() / ".plumbnote" / "providers.json"
 
 
+def default_settings_path() -> Path:
+    """Return ~/.plumbnote/settings.json or $PLUMBNOTE_HOME/settings.json."""
+    home = os.environ.get("PLUMBNOTE_HOME")
+    if home:
+        return Path(home).expanduser() / "settings.json"
+    return Path.home() / ".plumbnote" / "settings.json"
+
+
+def load_theme_preference(path: Optional[str | Path] = None) -> str:
+    """Read shared PlumbCenter theme preference ('dark', 'light', or 'system').
+
+    Never raises on missing or malformed settings.json; defaults to 'dark'.
+    """
+    target = Path(path) if path is not None else default_settings_path()
+    try:
+        if not target.is_file():
+            return "dark"
+        data = json.loads(target.read_text(encoding="utf-8"))
+    except Exception:
+        return "dark"
+    if not isinstance(data, dict):
+        return "dark"
+    raw = data.get("theme")
+    if not isinstance(raw, str):
+        return "dark"
+    normalized = raw.strip().lower()
+    if normalized in ("dark", "light", "system"):
+        return normalized
+    return "dark"
+
+
 def _is_secret_key(key: str) -> bool:
     lowered = key.strip().lower()
     return any(marker in lowered for marker in _SECRET_MARKERS)

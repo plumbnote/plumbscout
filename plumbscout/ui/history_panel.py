@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QFileDialog,
@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
     QHeaderView,
     QLabel,
     QPushButton,
+    QSplitter,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -51,22 +52,32 @@ class HistoryPanelWidget(QWidget):
         toolbar.addWidget(self.btn_export_csv)
         root.addLayout(toolbar)
 
-        self.snapshots_table = QTableWidget(self)
+        self.main_splitter = QSplitter(Qt.Orientation.Vertical, self)
+
+        snaps_pane = QWidget(self.main_splitter)
+        snaps_layout = QVBoxLayout(snaps_pane)
+        snaps_layout.setContentsMargins(0, 0, 0, 0)
+        self.snapshots_table = QTableWidget(snaps_pane)
         self.snapshots_table.setColumnCount(3)
         self.snapshots_table.setHorizontalHeaderLabels(["ID", "Created At", "Records"])
         self.snapshots_table.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.snapshots_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.snapshots_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.snapshots_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
-        root.addWidget(QLabel("Snapshots", self))
-        root.addWidget(self.snapshots_table)
+        snaps_layout.addWidget(QLabel("Snapshots", snaps_pane))
+        snaps_layout.addWidget(self.snapshots_table)
 
-        self.records_table = QTableWidget(self)
+        recs_pane = QWidget(self.main_splitter)
+        recs_layout = QVBoxLayout(recs_pane)
+        recs_layout.setContentsMargins(0, 0, 0, 0)
+        self.records_table = QTableWidget(recs_pane)
         self.records_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.records_table.setAlternatingRowColors(True)
         self.records_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
-        root.addWidget(QLabel("Selected Snapshot Records", self))
-        root.addWidget(self.records_table, 1)
+        recs_layout.addWidget(QLabel("Selected Snapshot Records", recs_pane))
+        recs_layout.addWidget(self.records_table, 1)
+
+        root.addWidget(self.main_splitter, 1)
 
         self.btn_refresh.clicked.connect(self.refresh_history)
         self.btn_compare.clicked.connect(self.compare_selected_snapshots)

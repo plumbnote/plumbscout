@@ -1,6 +1,7 @@
 """Headless diff and scan service for the PlumbScout desktop app."""
 
 import csv
+import html as html_lib
 import io
 import json
 from decimal import Decimal, InvalidOperation
@@ -201,6 +202,129 @@ def export_diff_csv(diff_result: Dict[str, Any]) -> str:
             "price_percent": _format_price_column(deltas, "percent"),
         })
     return output.getvalue()
+
+
+def _md_escape(value: Any) -> str:
+    text = str(value if value is not None else "")
+    return text.replace("\\", "\\\\").replace("|", "\\|").replace("\r\n", " ").replace("\n", " ")
+
+
+def export_diff_markdown(
+    diff_result: Dict[str, Any],
+    title: str = "PlumbScout Change Report",
+) -> str:
+    """Serialize a diff result as a deterministic GitHub-Flavored Markdown report."""
+    counts = diff_result.get("counts") or {}
+    rows = diff_result.get("rows") or []
+    lines = [
+        f"# {_md_escape(title)}",
+        "",
+        "| Added | Changed | Removed | Unchanged | Total |",
+        "| ---: | ---: | ---: | ---: | ---: |",
+        f"| {counts.get('added', 0)} | {counts.get('changed', 0)} | "
+        f"{counts.get('removed', 0)} | {counts.get('unchanged', 0)} | {counts.get('total', 0)} |",
+        "",
+    ]
+    if not rows:
+        lines.append("_No changes detected._")
+        return "\n".join(lines) + "\n"
+
+    lines.extend([
+        "| Status | Unique Key | Changed Fields | Previous | Current | Price Delta | % Change |",
+        "| --- | --- | --- | --- | --- | ---: | ---: |",
+    ])
+    for row in rows:
+        deltas = row.get("price_deltas") or {}
+        prev_str = json.dumps(row.get("previous_data") or {}, sort_keys=True)
+        curr_str = json.dumps(row.get("current_data") or {}, sort_keys=True)
+        changed_str = ", ".join(row.get("changed_fields") or [])
+        lines.append(
+            f"| {_md_escape(str(row.get('status', '')).capitalize())} "
+            f"| {_md_escape(row.get('unique_key', ''))} "
+            f"| {_md_escape(changed_str)} "
+            f"| `{_md_escape(prev_str)}` "
+            f"| `{_md_escape(curr_str)}` "
+            f"| {_md_escape(_format_price_column(deltas, 'delta'))} "
+            f"| {_md_escape(_format_price_column(deltas, 'percent'))} |"
+        )
+    return "\n".join(lines) + "\n"
+
+
+def export_diff_html(
+    diff_result: Dict[str, Any],
+    title: str = "PlumbScout Change Report",
+) -> str:
+    """Serialize a diff result as a self-contained, XSS-escaped HTML5 change report."""
+    counts = diff_result.get("counts") or {}
+    rows = diff_result.get("rows") or []
+    safe_title = html_lib.escape(str(title), quote=True)
+
+    body_rows: List[str] = []
+    for row in rows:
+        status_raw = str(row.get("status", "")).lower()
+        status_class = status_raw if status_raw in ("added", "changed", "removed") else "other"
+        deltas = row.get("price_deltas") or {}
+        prev_str = json.dumps(row.get("previous_data") or {}, sort_keys=True)
+        curr_str = json.dumps(row.get("current_data") or {}, sort_keys=True)
+        changed_str = ", ".join(row.get("changed_fields") or [])
+        body_rows.append(
+            f"<tr class='status-{status_class}'>"
+            f"<td><span class='badge badge-{status_class}'>{html_lib.escape(status_raw.capitalize())}</span></td>"
+            f"<td>{html_lib.escape(str(row.get('unique_key', '')))}</td>"
+            f"<td>{html_lib.escape(changed_str)}</td>"
+            f"<td><code>{html_lib.escape(prev_str)}</code></td>"
+            f"<td><code>{html_lib.escape(curr_str)}</code></td>"
+            f"<td class='num'>{html_lib.escape(_format_price_column(deltas, 'delta'))}</td>"
+            f"<td class='num'>{html_lib.escape(_format_price_column(deltas, 'percent'))}</td>"
+            f"</tr>"
+        )
+
+    table_html = (
+        "<table><thead><tr>"
+        "<th>Status</th><th>Unique Key</th><th>Changed Fields</th>"
+        "<th>Previous</th><th>Current</th><th>Price Delta</th><th>% Change</th>"
+        "</tr></thead><tbody>"
+        + "".join(body_rows)
+        + "</tbody></table>"
+        if body_rows
+        else "<p class='empty'>No changes detected.</p>"
+    )
+
+    return (
+        "<!DOCTYPE html>\n"
+        "<html lang=\"en\">\n"
+        "<head>\n"
+        "<meta charset=\"utf-8\">\n"
+        f"<title>{safe_title}</title>\n"
+        "<style>\n"
+        "body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;margin:24px;color:#1f242b;background:#f8f9fb;}\n"
+        "h1{margin:0 0 16px;font-size:22px;}\n"
+        ".kpis{display:flex;gap:12px;margin-bottom:20px;flex-wrap:wrap;}\n"
+        ".kpi{background:#fff;border:1px solid #d5dae0;border-radius:6px;padding:10px 16px;min-width:100px;}\n"
+        ".kpi b{display:block;font-size:18px;margin-top:2px;}\n"
+        ".kpi-added b{color:#16A34A;}.kpi-changed b{color:#D97706;}.kpi-removed b{color:#DC2626;}\n"
+        "table{width:100%;border-collapse:collapse;background:#fff;border:1px solid #d5dae0;}\n"
+        "th,td{padding:8px 10px;border-bottom:1px solid #e2e6ec;text-align:left;vertical-align:top;}\n"
+        "th{background:#eef1f5;font-size:12px;text-transform:uppercase;}\n"
+        "td.num{text-align:right;font-variant-numeric:tabular-nums;}\n"
+        "code{font-family:Consolas,monospace;font-size:12px;}\n"
+        ".badge{display:inline-block;padding:2px 8px;border-radius:10px;font-size:12px;font-weight:600;color:#fff;}\n"
+        ".badge-added{background:#16A34A;}.badge-changed{background:#D97706;}.badge-removed{background:#DC2626;}\n"
+        "</style>\n"
+        "</head>\n"
+        "<body>\n"
+        f"<h1>{safe_title}</h1>\n"
+        "<div class=\"kpis\">"
+        f"<div class=\"kpi kpi-added\">Added<b>{int(counts.get('added', 0))}</b></div>"
+        f"<div class=\"kpi kpi-changed\">Changed<b>{int(counts.get('changed', 0))}</b></div>"
+        f"<div class=\"kpi kpi-removed\">Removed<b>{int(counts.get('removed', 0))}</b></div>"
+        f"<div class=\"kpi\">Unchanged<b>{int(counts.get('unchanged', 0))}</b></div>"
+        f"<div class=\"kpi\">Total<b>{int(counts.get('total', 0))}</b></div>"
+        "</div>\n"
+        f"{table_html}\n"
+        "</body>\n"
+        "</html>\n"
+    )
 
 
 def preview_html_table(html: str) -> Dict[str, Any]:

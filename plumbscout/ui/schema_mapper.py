@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QPushButton,
     QSpinBox,
+    QSplitter,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -84,40 +85,53 @@ class SchemaMapperWidget(QWidget):
         inspect_row.addStretch(1)
         root.addLayout(inspect_row)
 
-        self.raw_table = QTableWidget(self)
+        self.main_splitter = QSplitter(Qt.Orientation.Vertical, self)
+
+        raw_pane = QWidget(self.main_splitter)
+        raw_layout = QVBoxLayout(raw_pane)
+        raw_layout.setContentsMargins(0, 0, 0, 0)
+        self.raw_table = QTableWidget(raw_pane)
         self.raw_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.raw_table.setAlternatingRowColors(True)
         self.raw_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
-        root.addWidget(QLabel("Raw HTML Table Preview", self))
-        root.addWidget(self.raw_table)
+        raw_layout.addWidget(QLabel("Raw HTML Table Preview", raw_pane))
+        raw_layout.addWidget(self.raw_table)
 
+        schema_pane = QWidget(self.main_splitter)
+        schema_layout = QVBoxLayout(schema_pane)
+        schema_layout.setContentsMargins(0, 0, 0, 0)
         schema_toolbar = QHBoxLayout()
-        self.btn_add_field = QPushButton("Add Field", self)
-        self.btn_remove_field = QPushButton("Remove Field", self)
-        self.btn_run_preview = QPushButton("Run Extraction Preview", self)
+        self.btn_add_field = QPushButton("Add Field", schema_pane)
+        self.btn_remove_field = QPushButton("Remove Field", schema_pane)
+        self.btn_run_preview = QPushButton("Run Extraction Preview", schema_pane)
         schema_toolbar.addWidget(self.btn_add_field)
         schema_toolbar.addWidget(self.btn_remove_field)
         schema_toolbar.addStretch(1)
         schema_toolbar.addWidget(self.btn_run_preview)
-        root.addLayout(schema_toolbar)
+        schema_layout.addLayout(schema_toolbar)
 
-        self.schema_table = QTableWidget(self)
+        self.schema_table = QTableWidget(schema_pane)
         self.schema_table.setColumnCount(len(self._SCHEMA_HEADERS))
         self.schema_table.setHorizontalHeaderLabels(list(self._SCHEMA_HEADERS))
         self.schema_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
-        root.addWidget(QLabel("Schema Mapping", self))
-        root.addWidget(self.schema_table)
+        schema_layout.addWidget(QLabel("Schema Mapping", schema_pane))
+        schema_layout.addWidget(self.schema_table)
 
-        self.validation_label = QLabel("Validation: —", self)
+        extracted_pane = QWidget(self.main_splitter)
+        extracted_layout = QVBoxLayout(extracted_pane)
+        extracted_layout.setContentsMargins(0, 0, 0, 0)
+        self.validation_label = QLabel("Validation: —", extracted_pane)
         self.validation_label.setWordWrap(True)
-        root.addWidget(self.validation_label)
+        extracted_layout.addWidget(self.validation_label)
 
-        self.extracted_table = QTableWidget(self)
+        self.extracted_table = QTableWidget(extracted_pane)
         self.extracted_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.extracted_table.setAlternatingRowColors(True)
         self.extracted_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
-        root.addWidget(QLabel("Extracted Preview", self))
-        root.addWidget(self.extracted_table, 1)
+        extracted_layout.addWidget(QLabel("Extracted Preview", extracted_pane))
+        extracted_layout.addWidget(self.extracted_table, 1)
+
+        root.addWidget(self.main_splitter, 1)
 
         self.btn_load_html.clicked.connect(self._on_load_html_clicked)
         self.btn_load_demo.clicked.connect(self._on_load_demo_clicked)

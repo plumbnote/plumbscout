@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QByteArray, QSettings, Qt
 from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import (
+    QApplication,
     QFileDialog,
     QLabel,
     QMainWindow,
@@ -22,11 +23,14 @@ from PySide6.QtWidgets import (
 
 from .. import __version__
 from ..config import ConfigValidationError, PlumbScoutConfig, create_default_config
-from ..providers import sync_provider_summary
+from ..providers import load_theme_preference, sync_provider_summary
+from .command_palette import CommandEntry, CommandPaletteDialog
 from .diff_panel import DiffPanelWidget
 from .history_panel import HistoryPanelWidget
+from .plumbnote_watcher import PlumbnoteSyncWatcher
 from .scanner_panel import ScannerPanelWidget
 from .schema_mapper import SchemaMapperWidget
+from .theme import apply_theme
 
 
 class PlumbScoutMainWindow(QMainWindow):
@@ -41,9 +45,17 @@ class PlumbScoutMainWindow(QMainWindow):
         self,
         config: Optional[PlumbScoutConfig] = None,
         parent: Optional[QWidget] = None,
+        *,
+        settings: Optional[QSettings] = None,
+        providers_path: Optional[str | Path] = None,
+        settings_path: Optional[str | Path] = None,
     ) -> None:
         super().__init__(parent)
         self._config: PlumbScoutConfig = config or create_default_config()
+        self._settings: QSettings = settings if settings is not None else QSettings("Plumbnote", "PlumbScout")
+        self._providers_path = providers_path
+        self._settings_path = settings_path
+        self._current_theme: str = "dark"
 
         self.setWindowTitle(f"PlumbScout {__version__} — Supplier Catalogue Diff & Scanner")
         self.resize(1240, 820)
@@ -53,6 +65,8 @@ class PlumbScoutMainWindow(QMainWindow):
         self._build_menus_and_toolbar()
         self._connect_signals()
         self.apply_config(self._config)
+        self.restore_ui_state()
+        self._init_live_sync()
 
     # ------------------------------------------------------------------
     # UI Construction
@@ -139,6 +153,18 @@ class PlumbScoutMainWindow(QMainWindow):
         self.action_sync_providers.triggered.connect(self._on_sync_providers_clicked)
         actions_menu.addAction(self.action_sync_providers)
 
+        # View menu
+        view_menu = menu_bar.addMenu("&View")
+
+        self.action_command_palette = QAction("&Command Palette...", self)
+        self.action_command_palette.setShortcut(QKeySequence("Ctrl+K"))
+        self.action_command_palette.triggered.connect(self.open_command_palette)
+        view_menu.addAction(self.action_command_palette)
+
+        self.action_toggle_theme = QAction("Toggle &Dark / Light Theme", self)
+        self.action_toggle_theme.triggered.connect(self.toggle_theme)
+        view_menu.addAction(self.action_toggle_theme)
+
         # Help menu
         help_menu = menu_bar.addMenu("&Help")
         self.action_about = QAction("&About PlumbScout", self)
@@ -147,6 +173,7 @@ class PlumbScoutMainWindow(QMainWindow):
 
         # Toolbar
         toolbar = QToolBar("Main Toolbar", self)
+        toolbar.setObjectName("mainToolBar")
         toolbar.setMovable(False)
         toolbar.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         toolbar.addAction(self.action_open_html)
@@ -154,6 +181,8 @@ class PlumbScoutMainWindow(QMainWindow):
         toolbar.addSeparator()
         toolbar.addAction(self.action_run_scan)
         toolbar.addAction(self.action_refresh_history)
+        toolbar.addSeparator()
+        toolbar.addAction(self.action_command_palette)
         self.addToolBar(toolbar)
 
     def _connect_signals(self) -> None:
@@ -163,8 +192,22 @@ class PlumbScoutMainWindow(QMainWindow):
         self.scanner_panel.scanCompleted.connect(self._on_scan_completed)
         self.history_panel.compareRequested.connect(self._on_history_compare_requested)
 
+    def _init_live_sync(self) -> None:
+        """Start watching ~/.plumbnote/providers.json and settings.json for live changes."""
+        self.plumbnote_watcher = PlumbnoteSyncWatcher(
+            providers_path=self._providers_path,
+            settings_path=self._settings_path,
+            parent=self,
+        )
+        self.plumbnote_watcher.providersUpdated.connect(self._on_providers_updated)
+        self.plumbnote_watcher.themeUpdated.connect(self.apply_theme_mode)
+        self.apply_theme_mode(load_theme_preference(self._settings_path))
+
     def closeEvent(self, event) -> None:
-        """Ensure any running background scan thread finishes cleanly before C++ teardown."""
+        """Persist layout, stop watchers, and wait for any active scan thread before teardown."""
+        self.save_ui_state()
+        if hasattr(self, "plumbnote_watcher"):
+            self.plumbnote_watcher.stop()
         self.hide()
         self.scanner_panel.wait_for_active_scan()
         super().closeEvent(event)
@@ -227,19 +270,100 @@ class PlumbScoutMainWindow(QMainWindow):
 
     def sync_plumbcenter_providers(self, path: Optional[str | Path] = None) -> Dict[str, Any]:
         """Read shared PlumbCenter provider metadata and update the status bar indicator."""
+        target = path if path is not None else self._providers_path
         try:
-            summary = sync_provider_summary(path)
+            summary = sync_provider_summary(target)
         except Exception:
             summary = {
-                "path": str(path or ""),
+                "path": str(target or ""),
                 "found": False,
                 "enabled_ids": [],
                 "active": None,
                 "label": "PlumbCenter: Unavailable",
             }
-        self._provider_summary = summary
-        self._provider_label.setText(summary["label"])
+        self._on_providers_updated(summary)
         return summary
+
+    def _on_providers_updated(self, summary: Dict[str, Any]) -> None:
+        self._provider_summary = summary
+        self._provider_label.setText(summary.get("label", "PlumbCenter: Unavailable"))
+
+    def apply_theme_mode(self, mode: str) -> str:
+        """Apply 'dark', 'light', or 'system' theme to the active QApplication."""
+        app = QApplication.instance()
+        if app is not None:
+            resolved = apply_theme(app, mode)
+        else:
+            resolved = "light" if (mode or "").strip().lower() == "light" else "dark"
+        self._current_theme = resolved
+        return resolved
+
+    def toggle_theme(self) -> str:
+        """Switch between dark and light themes."""
+        next_mode = "light" if self._current_theme == "dark" else "dark"
+        resolved = self.apply_theme_mode(next_mode)
+        self.set_status(f"Theme switched to {resolved}.")
+        return resolved
+
+    def save_ui_state(self) -> None:
+        """Persist window geometry, dock/toolbar state, and panel splitters via QSettings."""
+        self._settings.setValue("ui/windowGeometry", self.saveGeometry())
+        self._settings.setValue("ui/windowState", self.saveState())
+        if hasattr(self.schema_mapper, "main_splitter"):
+            self._settings.setValue("ui/schemaSplitter", self.schema_mapper.main_splitter.saveState())
+        if hasattr(self.history_panel, "main_splitter"):
+            self._settings.setValue("ui/historySplitter", self.history_panel.main_splitter.saveState())
+        self._settings.sync()
+
+    def restore_ui_state(self) -> None:
+        """Restore persisted window geometry and panel splitters from QSettings."""
+        geom = self._settings.value("ui/windowGeometry")
+        if isinstance(geom, QByteArray) and not geom.isEmpty():
+            self.restoreGeometry(geom)
+        state = self._settings.value("ui/windowState")
+        if isinstance(state, QByteArray) and not state.isEmpty():
+            self.restoreState(state)
+        schema_split = self._settings.value("ui/schemaSplitter")
+        if (
+            isinstance(schema_split, QByteArray)
+            and not schema_split.isEmpty()
+            and hasattr(self.schema_mapper, "main_splitter")
+        ):
+            self.schema_mapper.main_splitter.restoreState(schema_split)
+        hist_split = self._settings.value("ui/historySplitter")
+        if (
+            isinstance(hist_split, QByteArray)
+            and not hist_split.isEmpty()
+            and hasattr(self.history_panel, "main_splitter")
+        ):
+            self.history_panel.main_splitter.restoreState(hist_split)
+
+    def build_command_entries(self) -> List[CommandEntry]:
+        """Build the list of commands exposed in the Ctrl+K Command Palette."""
+        return [
+            CommandEntry("tab.schema", "Go to Schema Mapper", "Navigate", "", lambda: self.tabs.setCurrentIndex(self.TAB_SCHEMA)),
+            CommandEntry("tab.scanner", "Go to Allowlist & Cache Scanner", "Navigate", "", lambda: self.tabs.setCurrentIndex(self.TAB_SCANNER)),
+            CommandEntry("tab.diff", "Go to Price Diff Table", "Navigate", "", lambda: self.tabs.setCurrentIndex(self.TAB_DIFF)),
+            CommandEntry("tab.history", "Go to Snapshot History & Export", "Navigate", "", lambda: self.tabs.setCurrentIndex(self.TAB_HISTORY)),
+            CommandEntry("file.demo", "Load Demo Catalogue Fixture", "File", "", self.load_demo_example),
+            CommandEntry("file.open_html", "Open HTML Catalogue...", "File", "Ctrl+O", self._on_open_html_dialog),
+            CommandEntry("scan.run", "Run Scan & Save Snapshot", "Scan", "Ctrl+R", self._on_toolbar_scan),
+            CommandEntry("scan.dry_run", "Run Dry-Run Preview Scan", "Scan", "", lambda: self.scanner_panel.start_scan_async(save=False)),
+            CommandEntry("history.refresh", "Refresh Snapshot History", "History", "F5", self.history_panel.refresh_history),
+            CommandEntry("providers.sync", "Sync PlumbCenter Providers", "Sync", "", self._on_sync_providers_clicked),
+            CommandEntry("theme.toggle", "Toggle Dark / Light Theme", "View", "", self.toggle_theme),
+            CommandEntry("export.md", "Export Price Diff as Markdown...", "Export", "", lambda: self.diff_panel._export_dialog("md")),
+            CommandEntry("export.html", "Export Price Diff as HTML Report...", "Export", "", lambda: self.diff_panel._export_dialog("html")),
+        ]
+
+    def create_command_palette(self) -> CommandPaletteDialog:
+        """Instantiate the CommandPaletteDialog populated with current commands."""
+        return CommandPaletteDialog(self.build_command_entries(), parent=self)
+
+    def open_command_palette(self) -> None:
+        """Show the modal Ctrl+K Command Palette."""
+        dlg = self.create_command_palette()
+        dlg.exec()
 
     def _on_sync_providers_clicked(self) -> None:
         summary = self.sync_plumbcenter_providers()
