@@ -4,6 +4,7 @@ import time
 import hashlib
 import json
 import logging
+import re
 from datetime import datetime
 from pathlib import Path
 from typing import Optional, Set
@@ -183,10 +184,18 @@ class Retriever:
         path = self._cache_dir / key
         path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
 
-    def clear_cache(self) -> None:
-        """Remove all entries from the cache directory."""
+    _CACHE_FILE_RE = re.compile(r"^[0-9a-f]{64}\.json$")
+
+    def clear_cache(self) -> int:
+        """Remove only PlumbScout cache entries (64-hex SHA-256 .json files) from cache_dir.
+
+        Unrelated files in the directory are never deleted. Returns the number of removed files.
+        """
+        removed = 0
         if self._cache_dir and self._cache_dir.exists():
             for f in self._cache_dir.iterdir():
-                if f.is_file():
+                if f.is_file() and self._CACHE_FILE_RE.fullmatch(f.name):
                     f.unlink()
+                    removed += 1
+        return removed
 

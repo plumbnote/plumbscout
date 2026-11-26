@@ -212,6 +212,12 @@ def _cmd_scan(args) -> int:
     return 0
 
 
+def _cmd_gui(args) -> int:
+    """Launch the native PySide6 Qt 6 desktop application."""
+    from .gui import main as gui_main
+    return gui_main()
+
+
 def _load_config_from_file(path: Path) -> PlumbScoutConfig:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -254,6 +260,9 @@ def main(argv=None) -> int:
     scan_parser.add_argument("--offline", action="store_true", help="Use only cached content")
     scan_parser.add_argument("--refresh", action="store_true", help="Bypass cache and fetch fresh content")
     scan_parser.set_defaults(func=_cmd_scan)
+
+    gui_parser = subparsers.add_parser("gui", help="Launch the PlumbScout native Qt 6 desktop app")
+    gui_parser.set_defaults(func=_cmd_gui)
 
     args = parser.parse_args(argv)
     if not args.command:

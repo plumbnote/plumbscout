@@ -47,5 +47,8 @@ env/
 .DS_Store
 Thumbs.db
 
+# PyInstaller
+*.spec
+
 # GitNexus index
 .gitnexus/

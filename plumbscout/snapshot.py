@@ -28,6 +28,21 @@ def _canonical(obj):
     return obj
 
 
+def _read_snapshot_file(path: Path) -> Optional[Dict[str, Any]]:
+    """Load one snapshot file.
+
+    Returns None for invalid JSON, unreadable files, and JSON that is not a
+    snapshot (no ``records`` key). Matches ``latest_snapshot`` selection.
+    """
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError, UnicodeError):
+        return None
+    if isinstance(data, dict) and "records" in data:
+        return data
+    return None
+
+
 class SnapshotHistory:
     """Manages persisted snapshots of catalogue tables.
 
@@ -76,17 +91,24 @@ class SnapshotHistory:
     # Loading helpers
     # ------------------------------------------------------------------
     def latest_snapshot(self) -> Optional[Dict[str, Any]]:
-        """Return the most recent snapshot (by mtime) or None if no snapshots exist."""
+        """Return the most recent snapshot (by mtime) or None if no snapshots exist.
+
+        Only files whose content contains a ``records`` key are treated as snapshots,
+        so a stray config JSON in the same directory is not mistaken for one.
+        """
         if not self._history_dir.exists():
             return None
-        files = sorted(self._history_dir.glob("*.json"), key=lambda p: p.stat().st_mtime)
-        if not files:
-            return None
-        latest = files[-1]
-        try:
-            return json.loads(latest.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, OSError):
-            return None
+        # Newest first
+        files = sorted(
+            (p for p in self._history_dir.glob("*.json")),
+            key=lambda p: p.stat().st_mtime,
+            reverse=True,
+        )
+        for f in files:
+            data = _read_snapshot_file(f)
+            if data is not None:
+                return data
+        return None
 
     def load_snapshot(self, snap_id: str) -> Optional[Dict[str, Any]]:
         """Load a specific snapshot by its UUID."""
@@ -102,18 +124,38 @@ class SnapshotHistory:
     # Listing and exporting
     # ------------------------------------------------------------------
     def list_snapshots(self) -> List[Dict[str, Any]]:
-        """Return metadata for every stored snapshot."""
+        """Return metadata for every stored snapshot, newest first.
+
+        Invalid JSON and non-snapshot files are skipped. Order is
+        ``created_at`` descending, then file mtime descending.
+        """
         snapshots: List[Dict[str, Any]] = []
         if not self._history_dir.exists():
             return snapshots
-        for f in sorted(self._history_dir.glob("*.json")):
-            data = json.loads(f.read_text(encoding="utf-8"))
-            snapshots.append({
+        indexed: List[tuple] = []
+        for f in self._history_dir.glob("*.json"):
+            data = _read_snapshot_file(f)
+            if data is None:
+                continue
+            records = data.get("records", [])
+            try:
+                record_count = len(records)
+            except TypeError:
+                record_count = 0
+            try:
+                mtime = f.stat().st_mtime
+            except OSError:
+                mtime = 0.0
+            created_at = data.get("created_at")
+            created_key = created_at if isinstance(created_at, str) else ""
+            indexed.append((created_key, mtime, {
                 "id": data.get("id"),
-                "created_at": data.get("created_at"),
-                "record_count": len(data.get("records", [])),
+                "created_at": created_at,
+                "record_count": record_count,
                 "path": str(f),
-            })
+            }))
+        indexed.sort(key=lambda item: (item[0], item[1]), reverse=True)
+        snapshots.extend(item[2] for item in indexed)
         return snapshots
 
     def export_json(self) -> str:
@@ -122,9 +164,12 @@ class SnapshotHistory:
         if not self._history_dir.exists():
             return json.dumps(all_records, indent=2)
         for f in sorted(self._history_dir.glob("*.json")):
-            data = json.loads(f.read_text(encoding="utf-8"))
-            if isinstance(data, dict) and "records" in data:
-                all_records.extend(data["records"])
+            data = _read_snapshot_file(f)
+            if data is None:
+                continue
+            records = data.get("records", [])
+            if isinstance(records, list):
+                all_records.extend(records)
         return json.dumps(all_records, indent=2)
 
     def export_csv(self) -> str:
@@ -136,24 +181,42 @@ class SnapshotHistory:
             return ""
         rows: List[Dict[str, Any]] = []
         for f in sorted(self._history_dir.glob("*.json")):
-            data = json.loads(f.read_text(encoding="utf-8"))
-            if isinstance(data, dict) and "records" in data:
-                for rec in data["records"]:
-                    row = {
-                        "id": data.get("id"),
-                        "created_at": data.get("created_at"),
-                        "unique_key": rec.get("unique_key"),
-                        "data_json": json.dumps(rec.get("data", {})),
-                    }
-                    rows.append(row)
+            data = _read_snapshot_file(f)
+            if data is None:
+                continue
+            records = data.get("records", [])
+            if not isinstance(records, list):
+                continue
+            for rec in records:
+                if not isinstance(rec, dict):
+                    continue
+                row = {
+                    "id": data.get("id"),
+                    "created_at": data.get("created_at"),
+                    "unique_key": rec.get("unique_key"),
+                    "data_json": json.dumps(rec.get("data", {})),
+                }
+                rows.append(row)
         if not rows:
             return ""
         fieldnames = list(rows[0].keys())
         output = io.StringIO()
-        writer = csv.DictWriter(output, fieldnames=fieldnames, extrasaction="ignore", restval="")
+        writer = csv.DictWriter(
+            output,
+            fieldnames=fieldnames,
+            extrasaction="ignore",
+            restval="",
+            lineterminator="\n",
+        )
         writer.writeheader()
         for row in rows:
-            writer.writerow({k: str(v) if v is not None else "" for k, v in row.items()})
+            sanitized = {}
+            for k, v in row.items():
+                text = str(v) if v is not None else ""
+                if text and text[0] in ("=", "+", "-", "@", "\t", "\r"):
+                    text = "'" + text
+                sanitized[k] = text
+            writer.writerow(sanitized)
         return output.getvalue()
 
     # ------------------------------------------------------------------
