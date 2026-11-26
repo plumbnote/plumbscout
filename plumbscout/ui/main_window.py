@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
 
 from .. import __version__
 from ..config import ConfigValidationError, PlumbScoutConfig, create_default_config
+from ..providers import sync_provider_summary
 from .diff_panel import DiffPanelWidget
 from .history_panel import HistoryPanelWidget
 from .scanner_panel import ScannerPanelWidget
@@ -81,9 +82,12 @@ class PlumbScoutMainWindow(QMainWindow):
         status_bar = QStatusBar(self)
         self._status_label = QLabel("Ready — Load an HTML catalogue or run a scan.", self)
         status_bar.addWidget(self._status_label, 1)
+        self._provider_label = QLabel("", self)
+        status_bar.addPermanentWidget(self._provider_label)
         self._version_label = QLabel(f"PlumbScout v{__version__}", self)
         status_bar.addPermanentWidget(self._version_label)
         self.setStatusBar(status_bar)
+        self.sync_plumbcenter_providers()
 
     def _build_menus_and_toolbar(self) -> None:
         menu_bar = self.menuBar()
@@ -130,6 +134,10 @@ class PlumbScoutMainWindow(QMainWindow):
         self.action_refresh_history.setShortcut(QKeySequence("F5"))
         self.action_refresh_history.triggered.connect(self.history_panel.refresh_history)
         actions_menu.addAction(self.action_refresh_history)
+
+        self.action_sync_providers = QAction("Sync &PlumbCenter Providers", self)
+        self.action_sync_providers.triggered.connect(self._on_sync_providers_clicked)
+        actions_menu.addAction(self.action_sync_providers)
 
         # Help menu
         help_menu = menu_bar.addMenu("&Help")
@@ -216,6 +224,17 @@ class PlumbScoutMainWindow(QMainWindow):
     def set_status(self, message: str) -> None:
         """Update the bottom status bar text."""
         self._status_label.setText(message)
+
+    def sync_plumbcenter_providers(self, path: Optional[str | Path] = None) -> Dict[str, Any]:
+        """Read shared PlumbCenter provider metadata and update the status bar indicator."""
+        summary = sync_provider_summary(path)
+        self._provider_summary = summary
+        self._provider_label.setText(summary["label"])
+        return summary
+
+    def _on_sync_providers_clicked(self) -> None:
+        summary = self.sync_plumbcenter_providers()
+        self.set_status(f"Synced {summary['label']} ({summary['path']})")
 
     # ------------------------------------------------------------------
     # Internal Slots
