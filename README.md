@@ -2,64 +2,73 @@
 
 ![PlumbScout — Catch changes in a catalogue](assets/logo.png)
 
-![web-data](https://img.shields.io/badge/web--data-DBCF77?style=flat-square) ![structured-data](https://img.shields.io/badge/structured--data-DBCF77?style=flat-square) ![change-detection](https://img.shields.io/badge/change--detection-DBCF77?style=flat-square) ![native-app](https://img.shields.io/badge/native--app-PySide6%20Qt%206-green?style=flat-square)
+![web-data](https://img.shields.io/badge/web--data-DBCF77?style=flat-square) ![structured-data](https://img.shields.io/badge/structured--data-DBCF77?style=flat-square) ![change-detection](https://img.shields.io/badge/change--detection-DBCF77?style=flat-square) ![native-app](https://img.shields.io/badge/native--app-PySide6%20Qt%206-16A34A?style=flat-square) ![license](https://img.shields.io/badge/license-MIT-blue?style=flat-square)
 
 ## Structured extraction and change detection
 
-A supplier changes one price on a catalogue page. Extract the rows from a saved HTML table, validate the prices, and compare them with the previous snapshot.
+A supplier changes one price on a catalogue page. Extract the rows from a saved HTML table or an allowlisted URL, validate the prices, and compare them against the previous snapshot.
 
 ## PlumbScout 1.0.0 Native Desktop Application
 
-PlumbScout 1.0.0 introduces a native PySide6 Qt 6 desktop application with a modern GUI.
+PlumbScout 1.0.0 ships as a native **PySide6 Qt 6** desktop application alongside its CLI.
 
-### Views
+### Desktop Views
 
-1. **Schema Mapper** - Map HTML table fields to declared types (str, int, float, decimal) with optional column indexes and composite unique keys
-2. **Allowlist/Cache Scanner** - Scan source URLs and manage the allowlist
-3. **Price Diff Table** - Visual comparison table showing added, changed, and removed prices
-4. **Snapshot History** - UUID-based snapshots with atomic writes and latest snapshot lookup
+1. **Schema Mapper** — Load or paste HTML, inspect raw table columns, map fields to declared types (`str`, `int`, `float`, `decimal`), set column indexes and composite unique keys, preview extracted records, and load/save JSON configs.
+2. **Allowlist & Cache Scanner** — Scan local HTML files or allowlisted URLs on a background thread with redirect validation, request pacing, disk cache, offline/refresh modes, and safe cache clearing.
+3. **Price Diff Table** — Review Added, Changed, and Removed rows with KPI counters, status/search filters, Decimal price deltas and % change, and formula-safe JSON/CSV export.
+4. **Snapshot History & Export** — Browse atomic UUID snapshots, inspect records, compare any two snapshots, and export full history as JSON or CSV.
 
-### Launch Commands
+### Installation (Python 3.10+)
 
-Launch the desktop application via CLI:
+Install from the repository root:
+
+```sh
+pip install -e .
+```
+
+### Launch the Desktop App
 
 ```sh
 plumbscout-gui
 ```
 
-Or use Python directly:
+Or launch via Python module:
 
 ```sh
 python -m plumbscout gui
 ```
 
-### Build the Desktop App
+### Build the Standalone Windows `.exe`
 
-Build the native Windows executable using PyInstaller:
+Package PlumbScout 1.0.0 as a standalone Windows desktop executable with PyInstaller and embedded `assets/plumbscout.ico`:
 
 ```powershell
-.\build.ps1              # Build with default settings
-.\build.ps1 -Clean       # Clean build artifacts
-.\build.ps1 -OneFile     # Build as single executable
+.\build.ps1 -Clean -SmokeTest          # Build folder bundle and run offscreen launch smoke test
+.\build.ps1 -Clean -OneFile -SmokeTest # Build single-file PlumbScout.exe and smoke test
+```
+
+You can also run the smoke test directly against an existing build:
+
+```sh
+python scripts/smoke_test_exe.py dist/PlumbScout/PlumbScout.exe
 ```
 
 ### Testing
 
-Run tests in offscreen mode (Linux CI):
+Run the full test suite (CLI, core, diff service, packaging, and offscreen Qt 6 GUI tests):
 
 ```sh
 QT_QPA_PLATFORM=offscreen pytest tests/ -v
 ```
 
-## See it run
+## Quick Demo
 
-From the repository root, run the preview with Python 3.10 or newer. It uses the standard library and a local fixture.
+Run the zero-dependency standard-library fixture preview from the repository root:
 
 ```sh
 python demo/run.py
 ```
-
-### Preview output
 
 ```text
 P-14: 24.00 EUR
@@ -67,67 +76,21 @@ P-14: 24.00 EUR
 P-20: 32.50 EUR
 ```
 
-## Explore the fixture
-
-Read a saved catalogue → Check product prices → Identify a price change.
-
-Change P-20's current price in the saved table and rerun the comparison.
-
 [Edit the sample input](demo/fixture.json) · [Inspect the demo source](demo/run.py)
 
-## Example: scan an example catalogue
+## CLI Usage
 
 ```sh
-python -m plumbscout scan example/catalogue.html --config example/plumbscout.example.json
-```
-
-This creates `.history/` snapshots under the default `.history` directory and prints the change report against the latest persisted snapshot.
-
-## Features
-
-- **Configurable schema mapping** – map HTML table fields to declared types (str, int, float, decimal) with optional column indexes and composite unique keys.
-- **Validation** – required fields, type validation, finite non-negative prices, unique stable keys; configuration is validated before extraction or writes.
-- **Permitted retrieval** – source allowlists, redirect validation via `HTTPRedirectHandler`, request pacing, disk cache, offline mode, refresh mode.
-- **Snapshot history** – UUID‑based snapshots with atomic writes, latest snapshot lookup, added/changed/removed comparison using canonical Decimal encoding.
-- **Export formats** – JSON and CSV exports.
-- **CLI** – `init`, `extract`, `compare`, `history`, `cache`, and `scan` commands.
-
-## Installation
-
-PlumbScout is a standard Python package. Install from the repository root:
-
-```sh
-pip install -e .
-```
-
-## Usage
-
-### Preview
-
-```sh
-python demo/run.py
-```
-
-### Extract
-
-```sh
+python -m plumbscout init
 python -m plumbscout extract demo/fixture.json
-```
-
-### Scan / snapshot workflow
-
-```sh
-python -m plumbscout scan <source.html> --config <config.json> [--offline] [--refresh]
-python -m plumbscout compare <fixture.json> [--previous <snapshot.json>]
+python -m plumbscout scan example/catalogue.html --config example/plumbscout.example.json
+python -m plumbscout compare demo/fixture.json [--previous <snapshot.json>]
 python -m plumbscout history --json
 python -m plumbscout history --csv
+python -m plumbscout cache --clear
 ```
 
-`scan` reads a local HTML file or an allowed URL through the retriever, extracts records, compares against the latest persisted snapshot, saves a new snapshot, and prints the change report.
-
-### Configuration
-
-Example configuration:
+### Example Configuration
 
 ```json
 {
@@ -149,12 +112,10 @@ Example configuration:
 }
 ```
 
-## Roadmap
+## Release & License
 
-- [x] **Configurable extraction**
-- [x] **Permitted page retrieval**
-- [x] **Snapshot history**
-- [x] **Automated tests**
-- [x] **Packaging and CI**
+- Release verification steps: [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md)
+- Release history: [CHANGELOG.md](CHANGELOG.md)
+- License: [MIT License](LICENSE)
 
 Built by [Plumbnote](https://plumbnote.com).

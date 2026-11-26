@@ -33,8 +33,11 @@ def create_application(argv: Optional[Sequence[str]] = None) -> QApplication:
     app.setApplicationVersion(__version__)
     app.setOrganizationName("Plumbnote")
 
+    ico_path = _resolve_asset("assets/plumbscout.ico")
     logo_path = _resolve_asset("assets/logo.png")
-    if logo_path.exists():
+    if ico_path.exists():
+        app.setWindowIcon(QIcon(str(ico_path)))
+    elif logo_path.exists():
         app.setWindowIcon(QIcon(str(logo_path)))
 
     apply_theme(app)
