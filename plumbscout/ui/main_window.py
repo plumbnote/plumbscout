@@ -151,8 +151,15 @@ class PlumbScoutMainWindow(QMainWindow):
     def _connect_signals(self) -> None:
         self.schema_mapper.set_config_provider(self._build_merged_config)
         self.schema_mapper.configChanged.connect(self._on_schema_config_changed)
+        self.schema_mapper.fullConfigLoaded.connect(self.apply_config)
         self.scanner_panel.scanCompleted.connect(self._on_scan_completed)
         self.history_panel.compareRequested.connect(self._on_history_compare_requested)
+
+    def closeEvent(self, event) -> None:
+        """Ensure any running background scan thread finishes cleanly before C++ teardown."""
+        self.hide()
+        self.scanner_panel.wait_for_active_scan()
+        super().closeEvent(event)
 
     # ------------------------------------------------------------------
     # Public / Testable Coordination Methods
@@ -308,7 +315,7 @@ class PlumbScoutMainWindow(QMainWindow):
             self.set_status(f"Config error: {exc}")
             return
         self.tabs.setCurrentIndex(self.TAB_SCANNER)
-        self.scanner_panel.trigger_scan(save=True)
+        self.scanner_panel.start_scan_async(save=True)
 
     def _on_open_html_dialog(self) -> None:
         path, _ = QFileDialog.getOpenFileName(

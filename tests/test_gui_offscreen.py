@@ -309,3 +309,77 @@ def test_small_non_utf8_html_handled_cleanly(window: PlumbScoutMainWindow, tmp_p
     assert ok is False
     assert "failed to load" in window.schema_mapper.validation_label.text().lower()
 
+
+def test_r1_schema_tab_load_config_applies_full_retrieval_and_snapshot_settings(
+    window: PlumbScoutMainWindow, tmp_path: Path
+):
+    custom_cache = str(tmp_path / "r1_cache")
+    custom_history = str(tmp_path / "r1_history")
+    cfg_file = tmp_path / "r1_config.json"
+    cfg_file.write_text(
+        json.dumps(
+            {
+                "schema": {"sku": "str", "unit_cost": "decimal"},
+                "required_fields": ["sku", "unit_cost"],
+                "price_fields": ["unit_cost"],
+                "unique_key_fields": ["sku"],
+                "column_indexes": {},
+                "allowlist": ["r1.supplier.example"],
+                "max_redirects": 7,
+                "pacing_delay": 3.5,
+                "cache_dir": custom_cache,
+                "history_dir": custom_history,
+                "export_formats": ["json", "csv"],
+                "deterministic_reporting": True,
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    window.schema_mapper.load_config_from_file(str(cfg_file))
+
+    settings = window.scanner_panel.get_retrieval_and_snapshot_settings()
+    assert settings["allowlist"] == ["r1.supplier.example"]
+    assert settings["max_redirects"] == 7
+    assert settings["pacing_delay"] == 3.5
+    assert settings["cache_dir"] == custom_cache
+    assert settings["history_dir"] == custom_history
+    assert window.history_panel._config.extraction.price_fields == {"unit_cost"}
+
+
+def test_r2_closing_window_during_active_scan_exits_cleanly(qapp, tmp_path: Path, monkeypatch):
+    import time
+    from plumbscout.ui import scanner_panel as sp_mod
+
+    orig_workflow = sp_mod.run_scan_workflow
+
+    def slow_workflow(*args, **kwargs):
+        time.sleep(0.4)
+        return orig_workflow(*args, **kwargs)
+
+    monkeypatch.setattr(sp_mod, "run_scan_workflow", slow_workflow)
+    cfg = PlumbScoutConfig.from_dict(
+        {
+            "schema": {"sku": "str", "price": "decimal"},
+            "required_fields": ["sku", "price"],
+            "price_fields": ["price"],
+            "unique_key_fields": ["sku"],
+            "allowlist": [],
+            "pacing_delay": 0.0,
+            "cache_dir": str(tmp_path / "c"),
+            "history_dir": str(tmp_path / "h"),
+        }
+    )
+    win = create_main_window(config=cfg)
+    html_file = tmp_path / "slow.html"
+    html_file.write_text(DEMO_HTML_V1, encoding="utf-8")
+    win.scanner_panel.set_source(str(html_file))
+
+    started = win.scanner_panel.start_scan_async(save=False)
+    assert started is True
+    assert win.scanner_panel.is_scanning() is True
+    # Close immediately while worker thread is still sleeping — must not crash
+    win.close()
+    assert win.scanner_panel.is_scanning() is False
+
+

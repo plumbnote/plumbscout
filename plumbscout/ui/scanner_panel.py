@@ -256,7 +256,7 @@ class ScannerPanelWidget(QWidget):
             offline=settings["offline"],
             refresh=settings["refresh"],
             save=save,
-            parent=self,
+            parent=None,
         )
         worker.finishedResult.connect(self._on_worker_finished)
         worker.failedError.connect(self._on_worker_failed)
@@ -264,6 +264,29 @@ class ScannerPanelWidget(QWidget):
         self._active_worker = worker
         worker.start()
         return True
+
+    def is_scanning(self) -> bool:
+        """Return True if a background scan worker is currently running."""
+        return self._active_worker is not None and self._active_worker.isRunning()
+
+    def wait_for_active_scan(self) -> None:
+        """Disconnect UI slots and wait cleanly for any running scan worker before shutdown."""
+        worker = self._active_worker
+        if worker is None:
+            return
+        for sig, slot in (
+            (worker.finishedResult, self._on_worker_finished),
+            (worker.failedError, self._on_worker_failed),
+            (worker.finished, self._on_worker_cleanup),
+        ):
+            try:
+                sig.disconnect(slot)
+            except (RuntimeError, TypeError):
+                pass
+        if worker.isRunning():
+            worker.wait()
+        self._active_worker = None
+        worker.deleteLater()
 
     def trigger_scan(self, save: bool = True, wait: bool = True) -> Optional[Dict[str, Any]]:
         """Launch a scan on the background worker; if wait=True, pump Qt events until complete."""

@@ -32,6 +32,7 @@ class SchemaMapperWidget(QWidget):
     """Map HTML table columns to extraction schema and preview extracted records."""
 
     configChanged = Signal(object)
+    fullConfigLoaded = Signal(object)
     htmlLoaded = Signal(str)
 
     _TYPE_OPTIONS = ("str", "int", "float", "decimal")
@@ -173,7 +174,7 @@ class SchemaMapperWidget(QWidget):
         data = json.loads(Path(path).read_text(encoding="utf-8"))
         cfg = PlumbScoutConfig.from_dict(data)
         self.set_config(cfg)
-        self.configChanged.emit(cfg)
+        self.fullConfigLoaded.emit(cfg)
 
     def _merge_flat_config(self, extraction_part: Dict[str, Any]) -> Dict[str, Any]:
         base = self._base_config
