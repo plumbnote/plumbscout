@@ -36,6 +36,7 @@ if ($LASTEXITCODE -ne 0) {
 # Build command
 $buildArgs = @(
     "plumbscout_app.py",
+    "--noconfirm",
     "--windowed",
     "--name", "PlumbScout",
     "--add-data", "assets/logo.png;assets",

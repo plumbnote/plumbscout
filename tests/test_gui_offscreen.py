@@ -62,6 +62,8 @@ def window(qapp, tmp_path):
     win = create_main_window(config=cfg)
     yield win
     win.close()
+    win.deleteLater()
+    qapp.processEvents()
 
 
 def test_main_window_initializes_all_four_tabs(window: PlumbScoutMainWindow):
@@ -252,6 +254,8 @@ def test_b4_history_compare_uses_configured_non_default_price_field(qapp, tmp_pa
         assert diff["rows"][0]["price_deltas"]["unit_cost"]["percent"] == 25.0
     finally:
         win.close()
+        win.deleteLater()
+        qapp.processEvents()
 
 
 def test_b5_csv_exports_have_clean_line_endings_and_sanitize_formulas(window: PlumbScoutMainWindow, tmp_path: Path):
@@ -381,5 +385,7 @@ def test_r2_closing_window_during_active_scan_exits_cleanly(qapp, tmp_path: Path
     # Close immediately while worker thread is still sleeping — must not crash
     win.close()
     assert win.scanner_panel.is_scanning() is False
+    win.deleteLater()
+    qapp.processEvents()
 
 
