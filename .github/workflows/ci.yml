@@ -74,7 +74,8 @@ jobs:
           PLUMBSCOUT_BIN_DIR: ${{ runner.temp }}/bin
         run: |
           sh install.sh
-          if [ "${{ matrix.method }}" = "venv" ]; then BIN="$RUNNER_TEMP/bin"; else BIN="$HOME/.local/bin"; fi
+          # GitHub runners point pipx at /opt/pipx_bin via PIPX_BIN_DIR
+          if [ "${{ matrix.method }}" = "venv" ]; then BIN="$RUNNER_TEMP/bin"; else BIN="${PIPX_BIN_DIR:-$HOME/.local/bin}"; fi
           "$BIN/plumbscout" --version
           "$BIN/plumbscout" templates | grep -q multi_currency
       - name: Install with install.ps1

@@ -22,6 +22,22 @@ from plumbscout.ui.main_window import PlumbScoutMainWindow
 from plumbscout.ui.theme import apply_theme
 
 
+def _atomic_replace(src: Path, dst: Path, attempts: int = 40) -> None:
+    """os.replace with retries, like a robust Windows writer.
+
+    On Windows, antivirus or indexer scans can briefly hold a just-written file
+    and make os.replace raise PermissionError (seen on GitHub-hosted runners).
+    """
+    for attempt in range(attempts):
+        try:
+            os.replace(src, dst)
+            return
+        except PermissionError:
+            if attempt == attempts - 1:
+                raise
+            time.sleep(0.05)
+
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -85,11 +101,11 @@ def test_live_watcher_reloads_providers_and_theme_on_atomic_update(tmp_path: Pat
             ),
             encoding="utf-8",
         )
-        os.replace(tmp_p, pfile)
+        _atomic_replace(tmp_p, pfile)
 
         tmp_s = plumb_dir / "settings.tmp.json"
         tmp_s.write_text(json.dumps({"theme": "light"}), encoding="utf-8")
-        os.replace(tmp_s, sfile)
+        _atomic_replace(tmp_s, sfile)
 
         # Pump Qt events so QFileSystemWatcher + debounce timer fire (with deterministic fallback)
         deadline = time.monotonic() + 1.5
