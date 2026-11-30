@@ -28,4 +28,6 @@ PlumbScout is built with the following defense-in-depth guarantees:
 4. **Export sanitization**:
    - CSV exports neutralize spreadsheet formula injection (`=`, `+`, `-`, `@`, `\t`, `\r`).
    - HTML change reports escape all scraped keys, values, and titles with `html.escape`.
-5. **Zero secret leakage in PlumbCenter provider sync**: `plumbscout/providers.py` reads `~/.plumbnote/providers.json` in read-only mode, strips credentials/query strings from `base_url`, validates `key_env` as an environment variable name, filters `defaults`, and never stores or logs raw API keys.
+5. **HTTPS-only webhooks**: `plumbscout watch --webhook` accepts only `https://` URLs (plain `http://` is allowed only for `localhost`/`127.0.0.1`/`[::1]`), sends a 10-second-timeout JSON POST, and never includes scraped page HTML. Payloads hold only counts, rule messages and unique keys.
+6. **Polite scheduling**: watch intervals have a 10-second floor, and allowlist, pacing and cache rules apply on every scheduled run.
+7. **Zero secret leakage in PlumbCenter provider sync**: `plumbscout/providers.py` reads `~/.plumbnote/providers.json` in read-only mode, strips credentials/query strings from `base_url`, validates `key_env` as an environment variable name, filters `defaults`, and never stores or logs raw API keys.

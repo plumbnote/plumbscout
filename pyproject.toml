@@ -4,16 +4,57 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "plumbscout"
-version = "1.0.0"
-description = "Native Qt 6 desktop app and CLI for structured HTML table extraction and supplier price change detection"
+version = "1.1.0"
+description = "Watch supplier price lists and catch every price change: native Qt 6 desktop app + CLI for HTML table extraction, snapshots, diffs, alerts and scheduled scans"
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{name = "Plumbnote"}]
-dependencies = [
-    "PySide6>=6.5.0",
+keywords = [
+    "price-monitoring",
+    "price-tracker",
+    "change-detection",
+    "web-scraping",
+    "html-table",
+    "supplier",
+    "catalogue",
+    "diff",
+    "pyside6",
+    "qt6",
+    "desktop-app",
 ]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Environment :: Console",
+    "Environment :: X11 Applications :: Qt",
+    "Environment :: Win32 (MS Windows)",
+    "Environment :: MacOS X",
+    "Intended Audience :: End Users/Desktop",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Information Technology",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Internet :: WWW/HTTP :: Indexing/Search",
+    "Topic :: Office/Business",
+    "Topic :: Utilities",
+]
+# Only QtCore/QtGui/QtWidgets are used, so the Essentials wheel is enough
+# (a full PySide6 install also satisfies this).
+dependencies = [
+    "PySide6-Essentials>=6.5.0",
+]
+
+[project.urls]
+Homepage = "https://github.com/stepan4002/plumbscout"
+Documentation = "https://github.com/stepan4002/plumbscout#readme"
+Changelog = "https://github.com/stepan4002/plumbscout/blob/main/CHANGELOG.md"
+Issues = "https://github.com/stepan4002/plumbscout/issues"
 
 [project.optional-dependencies]
 dev = [

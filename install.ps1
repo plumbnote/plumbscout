@@ -4,13 +4,15 @@
 #
 # Installs with pipx when available, then uv, then a private venv under
 # %LOCALAPPDATA%\PlumbScout. No admin rights, no downloaded binary execution.
-# Overrides: -Ref (branch or tag, e.g. v1.1.0), -Source, -InstallDir, -BinDir,
-# -NoPathUpdate, -NoShortcut, -DryRun. Matching PLUMBSCOUT_* environment
+# Overrides: -Ref (branch or tag, e.g. v1.1.0), -Source, -Method (auto|pipx|uv|venv),
+# -InstallDir, -BinDir, -NoPathUpdate, -NoShortcut, -DryRun. Matching PLUMBSCOUT_* environment
 # variables work too, which is handy with `irm | iex`.
 [CmdletBinding()]
 param(
     [string]$Ref = $env:PLUMBSCOUT_REF,
     [string]$Source = $env:PLUMBSCOUT_SOURCE,
+    [ValidateSet('auto', 'pipx', 'uv', 'venv', '')]
+    [string]$Method = $env:PLUMBSCOUT_METHOD,
     [string]$InstallDir = $env:PLUMBSCOUT_INSTALL_DIR,
     [string]$BinDir = $env:PLUMBSCOUT_BIN_DIR,
     [switch]$NoPathUpdate,
@@ -22,6 +24,7 @@ $ErrorActionPreference = 'Stop'
 if ($env:PLUMBSCOUT_INSTALL_DRY_RUN -eq '1') { $DryRun = $true }
 $Repo = if ($env:PLUMBSCOUT_REPO) { $env:PLUMBSCOUT_REPO } else { 'stepan4002/plumbscout' }
 if (-not $Ref) { $Ref = 'main' }
+if (-not $Method) { $Method = 'auto' }
 $AssetUrl = if ($env:PLUMBSCOUT_ARCHIVE_URL) {
     $env:PLUMBSCOUT_ARCHIVE_URL
 } else {
@@ -57,15 +60,18 @@ if ($Source) {
 }
 
 $pipx = Get-Command pipx -ErrorAction SilentlyContinue
-if ($pipx) {
+$uv = Get-Command uv -ErrorAction SilentlyContinue
+if ($Method -eq 'pipx' -and -not $pipx) { throw 'Method pipx requested but pipx is not installed' }
+if ($Method -eq 'uv' -and -not $uv) { throw 'Method uv requested but uv is not installed' }
+
+if ($pipx -and ($Method -eq 'auto' -or $Method -eq 'pipx')) {
     Write-Host 'Installing PlumbScout with pipx...'
     Invoke-InstallStep -FilePath $pipx.Source -Arguments @('install', '--force', $Spec)
     Write-Host 'Done. Run: plumbscout gui   (or plumbscout --help)'
     return
 }
 
-$uv = Get-Command uv -ErrorAction SilentlyContinue
-if ($uv) {
+if ($uv -and ($Method -eq 'auto' -or $Method -eq 'uv')) {
     Write-Host 'Installing PlumbScout with uv tool...'
     Invoke-InstallStep -FilePath $uv.Source -Arguments @('tool', 'install', '--force', $Spec)
     Write-Host 'Done. Run: plumbscout gui   (or plumbscout --help)'

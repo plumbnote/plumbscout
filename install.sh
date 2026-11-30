@@ -7,8 +7,8 @@
 # It never uses sudo, never edits your shell startup files, and never executes
 # a downloaded binary. Overrides: PLUMBSCOUT_REF (branch or tag, e.g. v1.1.0),
 # PLUMBSCOUT_PYTHON, PLUMBSCOUT_INSTALL_DIR, PLUMBSCOUT_BIN_DIR,
-# PLUMBSCOUT_SOURCE, PLUMBSCOUT_ARCHIVE_URL. PLUMBSCOUT_INSTALL_DRY_RUN=1
-# prints the plan only.
+# PLUMBSCOUT_SOURCE, PLUMBSCOUT_ARCHIVE_URL, PLUMBSCOUT_METHOD
+# (auto|pipx|uv|venv). PLUMBSCOUT_INSTALL_DRY_RUN=1 prints the plan only.
 set -eu
 
 REPO="${PLUMBSCOUT_REPO:-stepan4002/plumbscout}"
@@ -16,6 +16,11 @@ REF="${PLUMBSCOUT_REF:-main}"
 ASSET_URL="${PLUMBSCOUT_ARCHIVE_URL:-https://github.com/${REPO}/archive/${REF}.tar.gz}"
 SOURCE="${PLUMBSCOUT_SOURCE:-}"
 DRY_RUN="${PLUMBSCOUT_INSTALL_DRY_RUN:-0}"
+METHOD="${PLUMBSCOUT_METHOD:-auto}"
+case "$METHOD" in
+    auto|pipx|uv|venv) ;;
+    *) echo 'plumbscout install: PLUMBSCOUT_METHOD must be auto, pipx, uv or venv' >&2; exit 1 ;;
+esac
 
 say() {
     printf '%s\n' "$*"
@@ -42,14 +47,21 @@ else
     say "Source: $ASSET_URL"
 fi
 
-if command -v pipx >/dev/null 2>&1; then
+if [ "$METHOD" = "pipx" ] && ! command -v pipx >/dev/null 2>&1; then
+    die "PLUMBSCOUT_METHOD=pipx but pipx is not installed"
+fi
+if [ "$METHOD" = "uv" ] && ! command -v uv >/dev/null 2>&1; then
+    die "PLUMBSCOUT_METHOD=uv but uv is not installed"
+fi
+
+if { [ "$METHOD" = "auto" ] || [ "$METHOD" = "pipx" ]; } && command -v pipx >/dev/null 2>&1; then
     say "Installing PlumbScout with pipx..."
     run pipx install --force "$SPEC"
     say "Done. Run: plumbscout gui   (or plumbscout --help)"
     exit 0
 fi
 
-if command -v uv >/dev/null 2>&1; then
+if { [ "$METHOD" = "auto" ] || [ "$METHOD" = "uv" ]; } && command -v uv >/dev/null 2>&1; then
     say "Installing PlumbScout with uv tool..."
     run uv tool install --force "$SPEC"
     say "Done. Run: plumbscout gui   (or plumbscout --help)"

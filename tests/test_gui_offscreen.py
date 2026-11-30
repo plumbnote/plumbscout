@@ -1,4 +1,4 @@
-"""Offscreen PySide6 Qt 6 GUI tests for PlumbScout 1.0.0 desktop application.
+"""Offscreen PySide6 Qt 6 GUI tests for PlumbScout desktop application.
 
 Run with: QT_QPA_PLATFORM=offscreen pytest tests/test_gui_offscreen.py -v
 """

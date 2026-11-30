@@ -1,4 +1,4 @@
-﻿# PlumbScout 1.0.0 Native PyInstaller Build Script
+﻿# PlumbScout Native PyInstaller Build Script
 # Requires: Python 3.10+, PyInstaller, PySide6
 
 param(
@@ -14,7 +14,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-Write-Host "=== PlumbScout 1.0.0 Native PyInstaller Build ===" -ForegroundColor Cyan
+Write-Host "=== PlumbScout Native PyInstaller Build ===" -ForegroundColor Cyan
 
 # Check Python
 Write-Host "Checking Python..." -ForegroundColor Yellow

@@ -1,122 +1,261 @@
-# PlumbScout
+<div align="center">
 
-![PlumbScout — Catch changes in a catalogue](assets/logo.png)
+![PlumbScout: catch changes in a catalogue](assets/logo.png)
 
-![web-data](https://img.shields.io/badge/web--data-DBCF77?style=flat-square) ![structured-data](https://img.shields.io/badge/structured--data-DBCF77?style=flat-square) ![change-detection](https://img.shields.io/badge/change--detection-DBCF77?style=flat-square) ![native-app](https://img.shields.io/badge/native--app-PySide6%20Qt%206-16A34A?style=flat-square) ![license](https://img.shields.io/badge/license-MIT-blue?style=flat-square)
+### Your supplier changed a price again. PlumbScout noticed.
 
-## Structured extraction and change detection
+Point it at a supplier price list (a saved HTML page or an allowlisted URL). PlumbScout extracts the
+table row by row, keeps a snapshot every time, and shows exactly which items were **added,
+changed or removed** and by how much. It can raise an alert when a price jumps.
 
-A supplier changes one price on a catalogue page. Extract the rows from a saved HTML table or an allowlisted URL, validate the prices, and compare them against the previous snapshot.
+[![CI](https://github.com/stepan4002/plumbscout/actions/workflows/ci.yml/badge.svg)](https://github.com/stepan4002/plumbscout/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/stepan4002/plumbscout?color=DBCF77&label=release)](https://github.com/stepan4002/plumbscout/releases/latest)
+![Python](https://img.shields.io/badge/python-3.10%E2%80%933.13-3776AB?logo=python&logoColor=white)
+![Qt](https://img.shields.io/badge/native-PySide6%20%2F%20Qt%206-41CD52?logo=qt&logoColor=white)
+![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-555)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-## PlumbScout 1.0.0 Native Desktop Application
+[Install](#install-one-line) · [Quick start](#quick-start-60-seconds) · [Watch & alerts](#watch-a-supplier-and-get-alerted) · [CLI](#cli-reference) · [Desktop app](#the-desktop-app) · [FAQ](#faq)
 
-PlumbScout 1.0.0 ships as a native **PySide6 Qt 6** desktop application alongside its CLI.
+![PlumbScout tour](docs/screenshots/tour.gif)
 
-### Desktop Views
+</div>
 
-1. **Schema Mapper** — Load or paste HTML, inspect raw table columns, map fields to declared types (`str`, `int`, `float`, `decimal`), set column indexes and composite unique keys, preview extracted records, and load/save JSON configs.
-2. **Allowlist & Cache Scanner** — Scan local HTML files or allowlisted URLs on a background thread with redirect validation, request pacing, disk cache, offline/refresh modes, and safe cache clearing.
-3. **Price Diff Table** — Review Added, Changed, and Removed rows with KPI counters, status/search filters, Decimal price deltas and % change, and formula-safe JSON/CSV export.
-4. **Snapshot History & Export** — Browse atomic UUID snapshots, inspect records, compare any two snapshots, and export full history as JSON or CSV.
-5. **PlumbCenter Provider Sync** — Read-only sync with `~/.plumbnote/providers.json` (`PLUMBNOTE_HOME`) surfacing the active PlumbCenter provider in the status bar without echoing secrets.
+---
 
-### Installation (Python 3.10+)
+## Why PlumbScout?
 
-Install from the repository root:
+Page-change monitors tell you *"something on this page changed"*. That's useless on a 2,000-row
+price list. PlumbScout understands the **table**:
 
-```sh
-pip install -e .
-```
+| | Generic page monitors | Spreadsheet + manual compare | **PlumbScout** |
+|---|:---:|:---:|:---:|
+| Row-level diff (added / changed / removed) | ✗ | manual | **✓** |
+| Exact `Decimal` price deltas and % change | ✗ | formulas | **✓** |
+| Threshold alerts ("price rose ≥ 10%") | ✗ | ✗ | **✓** |
+| Full snapshot history, compare any two | ✗ | if you save copies | **✓** |
+| Runs locally, no account, no cloud | varies | ✓ | **✓** |
+| Desktop app **and** scriptable CLI (cron / CI exit codes) | varies | ✗ | **✓** |
 
-### Launch the Desktop App
+Built for buyers, merchandisers, e-commerce teams, wholesalers, and anyone who re-prices from
+supplier catalogues: plumbing, electrical, hardware, parts, B2B distribution.
 
-```sh
-plumbscout-gui
-```
+## Features
 
-Or launch via Python module:
+- 🧭 **Schema Mapper.** Paste or load HTML, inspect the raw table, map columns to typed fields
+  (`str`, `int`, `float`, `decimal`), mark price and unique-key columns, and preview the extraction live.
+  Full **undo/redo**.
+- 🧩 **Template gallery.** Five ready-made layouts (SKU + price, named catalogue,
+  multi-currency, tiered wholesale, BOM parts), applied in one click.
+- 🔒 **Allowlist-only scanner.** Fetches only domains you approve, validates every redirect
+  before contact, paces requests, and caches to disk (offline and refresh modes).
+- 📊 **Price Diff table.** KPI counters, colour-coded rows, `Decimal` deltas and % change, filter
+  and search. Export to **JSON, CSV, Markdown or HTML**. Exports are formula-injection and XSS safe.
+- 🚨 **Alert rules.** Flag price rises, drops, removals or additions above your thresholds, live in
+  the app and as exit codes in the CLI.
+- ⏱️ **Scheduled scans.** `plumbscout watch` re-scans on an interval and posts to **Slack, Discord or
+  any webhook**. The desktop app has an auto-scan timer with tray notifications.
+- 🕓 **Snapshot history.** Every scan is an atomic, UUID-named snapshot. Browse, inspect, compare
+  any two, and export the full history.
+- ⌨️ **Keyboard-first.** `Ctrl+K` command palette, `Ctrl+R` scan, `Ctrl+Z / Ctrl+Y` undo/redo,
+  dark/light themes, remembered layout.
+- 📦 **Ships everywhere.** One-line installers, `pipx`/`uv` friendly, and a standalone Windows
+  `.exe` on every release.
 
-```sh
-python -m plumbscout gui
-```
+## Install (one line)
 
-### Build the Standalone Windows `.exe`
-
-Package PlumbScout 1.0.0 as a standalone Windows desktop executable with PyInstaller and embedded `assets/plumbscout.ico`:
+**Windows (PowerShell)**
 
 ```powershell
-.\build.ps1 -Clean -SmokeTest          # Build folder bundle and run offscreen launch smoke test
-.\build.ps1 -Clean -OneFile -SmokeTest # Build single-file PlumbScout.exe and smoke test
+irm https://raw.githubusercontent.com/stepan4002/plumbscout/main/install.ps1 | iex
 ```
 
-You can also run the smoke test directly against an existing build:
+**macOS / Linux**
 
 ```sh
-python scripts/smoke_test_exe.py dist/PlumbScout/PlumbScout.exe
+curl -fsSL https://raw.githubusercontent.com/stepan4002/plumbscout/main/install.sh | sh
 ```
 
-### Testing
+The installer uses `pipx` if you have it, then `uv`, then a private virtualenv. It never needs
+admin or sudo, never edits your shell profile, and never runs a downloaded binary. On Windows it
+also adds a **PlumbScout** Start Menu shortcut. Requires Python 3.10+.
 
-Run the full test suite (CLI, core, diff service, packaging, and offscreen Qt 6 GUI tests):
+<details>
+<summary>Other ways to install</summary>
 
 ```sh
-QT_QPA_PLATFORM=offscreen pytest tests/ -v
+# pipx / uv (pin a release with @v1.1.0)
+pipx install "plumbscout @ https://github.com/stepan4002/plumbscout/archive/main.tar.gz"
+uv tool install "plumbscout @ https://github.com/stepan4002/plumbscout/archive/main.tar.gz"
+
+# From source (for development)
+git clone https://github.com/stepan4002/plumbscout.git
+cd plumbscout && pip install -e ".[dev]"
 ```
 
-## Quick Demo
+**No Python?** Download `PlumbScout.exe` from the
+[latest release](https://github.com/stepan4002/plumbscout/releases/latest) and run it.
 
-Run the zero-dependency standard-library fixture preview from the repository root:
+Installer options: `PLUMBSCOUT_REF=v1.1.0` pins a tag, `PLUMBSCOUT_INSTALL_DRY_RUN=1` prints
+the plan without changing anything. PowerShell also accepts `-Ref`, `-NoShortcut`,
+`-NoPathUpdate` and `-DryRun` when you run the script from a file.
+</details>
+
+## Quick start (60 seconds)
 
 ```sh
-python demo/run.py
+plumbscout gui                         # open the desktop app → Ctrl+K → "Load Demo"
+```
+
+Or from the terminal:
+
+```sh
+plumbscout templates named_catalogue > scout.json   # start from a template config
+plumbscout scan supplier.html --config scout.json   # first snapshot
+# ...the supplier updates the page...
+plumbscout scan supplier.html --config scout.json --report changes.html
 ```
 
 ```text
-P-14: 24.00 EUR
-  Changed: 26.00 -> 24.00 EUR
-P-20: 32.50 EUR
+Change report: {"added": ["PUMP-70"], "changed": ["PIPE-15", "TRV-01", "VALVE-15"], "removed": ["FLUX-250"], ...}
+ALERT [critical] PIPE-15.price increased by +14.22% (threshold: >= +10.0%)
+ALERT [warning] TRV-01.price dropped by -20.36% (threshold: <= -20.0%)
+Wrote report to changes.html
 ```
 
-[Edit the sample input](demo/fixture.json) · [Inspect the demo source](demo/run.py)
-
-## CLI Usage
+## Watch a supplier and get alerted
 
 ```sh
-python -m plumbscout init
-python -m plumbscout extract demo/fixture.json
-python -m plumbscout scan example/catalogue.html --config example/plumbscout.example.json
-python -m plumbscout compare demo/fixture.json [--previous <snapshot.json>]
-python -m plumbscout history --json
-python -m plumbscout history --csv
-python -m plumbscout cache --clear
+plumbscout watch https://supplier.example.com/prices --config scout.json \
+  --every 6h --max-rise 5 --webhook https://hooks.slack.com/services/XXX
 ```
 
-### Example Configuration
+- `--every` takes `30s`, `15m`, `6h` or `1d` (10 s minimum, to stay polite to suppliers).
+- `--notify-on alerts|changes|always` sets when the webhook fires. The payload carries `text`
+  (Slack), `content` (Discord) and structured `counts` and `alerts` for anything else.
+- `--fail-on-alert` stops and exits `1` when a rule fires. Use it in cron or CI.
+- `--report latest.md` rewrites a JSON, CSV, Markdown or HTML report after every run.
+
+Alert thresholds can live in your config so every run uses them:
 
 ```json
 {
-  "schema": {
-    "sku": "str",
-    "price": "decimal"
-  },
+  "alerts": {
+    "max_price_increase_pct": 10,
+    "max_price_decrease_pct": 20,
+    "max_removed_count": 1,
+    "max_added_count": null
+  }
+}
+```
+
+**Run it free on GitHub Actions:** copy
+[`examples/github-actions-price-watch.yml`](examples/github-actions-price-watch.yml) into your
+repo. It scans on a schedule, commits the snapshot history, and fails the run (so GitHub emails
+you) when a price alert fires.
+
+## The desktop app
+
+```sh
+plumbscout gui        # or: plumbscout-gui, python -m plumbscout gui, or the Start Menu shortcut
+```
+
+| Schema Mapper | Allowlist & Cache Scanner |
+|---|---|
+| ![Schema Mapper](docs/screenshots/schema-mapper.png) | ![Scanner](docs/screenshots/scanner.png) |
+| **Price Diff + Alert Rules** | **Snapshot History** |
+| ![Price diff](docs/screenshots/price-diff.png) | ![History](docs/screenshots/history.png) |
+
+The app is 100% native Qt 6: no embedded browser, no local web server. Scans run on a background
+thread, so the UI never freezes on a slow supplier.
+
+## CLI reference
+
+| Command | What it does |
+|---|---|
+| `plumbscout scan SOURCE [--config F] [--report F] [--fail-on-alert]` | Scan a file or allowlisted URL, diff it against the last snapshot, save a new one |
+| `plumbscout watch SOURCE --every 6h [--webhook URL] [--max-runs N]` | Scheduled scans with alerts and notifications |
+| `plumbscout templates [ID]` | List built-in layouts, or print one as a ready config |
+| `plumbscout history [--json \| --csv] [--config F]` | List or export every snapshot |
+| `plumbscout compare FIXTURE [--previous SNAPSHOT]` | Compare a fixture against a snapshot |
+| `plumbscout extract FIXTURE` | Extract records from a fixture to JSON |
+| `plumbscout init` | Print a default config |
+| `plumbscout cache --clear` | Delete PlumbScout cache entries (only its own SHA-256 files) |
+| `plumbscout gui` | Open the desktop app |
+
+Alert flags on `scan` and `watch`: `--max-rise PCT`, `--max-drop PCT`, `--max-removed N`,
+`--max-added N` (`0` disables a rule). Exit codes: `0` OK, `1` alert fired with `--fail-on-alert`,
+`2` usage or input error.
+
+<details>
+<summary>Full config reference</summary>
+
+```json
+{
+  "schema": {"sku": "str", "name": "str", "price": "decimal"},
   "required_fields": ["sku", "price"],
   "price_fields": ["price"],
   "unique_key_fields": ["sku"],
-  "column_indexes": {},
-  "allowlist": ["example.com"],
+  "column_indexes": {"sku": 0, "name": 1, "price": 2},
+  "allowlist": ["supplier.example.com"],
   "max_redirects": 5,
   "pacing_delay": 1.0,
   "cache_dir": ".cache",
   "history_dir": ".history",
   "export_formats": ["json", "csv"],
-  "deterministic_reporting": true
+  "deterministic_reporting": true,
+  "alerts": {"max_price_increase_pct": 10, "max_price_decrease_pct": 20, "max_removed_count": 1}
 }
 ```
 
-## Release & License
+- `unique_key_fields` can be composite, for example `["sku", "currency"]`.
+- An **empty `allowlist` blocks all network access**. Local files always work.
+- Prices are parsed as `Decimal`, so there are no floating-point surprises in deltas.
+</details>
 
-- Release verification steps: [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md)
-- Release history: [CHANGELOG.md](CHANGELOG.md)
-- License: [MIT License](LICENSE)
+## Security & privacy
 
-Built by [Plumbnote](https://plumbnote.com).
+- Runs entirely on your machine. No telemetry, no account, no cloud.
+- Network access is **deny-by-default**: only allowlisted domains, with every redirect checked
+  before contact.
+- Webhooks must use `https://` (plain `http://` only for localhost).
+- Exports neutralise spreadsheet formulas, and HTML reports escape all scraped content.
+- Snapshot filenames are UUIDs, so hostile catalogue keys can't cause path traversal.
+
+See [SECURITY.md](SECURITY.md) to report a vulnerability.
+
+## FAQ
+
+**Does it work with JavaScript-rendered pages?** PlumbScout reads the HTML the server returns.
+For JS-only pages, save the page from your browser (Ctrl+S) and scan the file, or point it at the
+supplier's static or export URL.
+
+**Can I scrape any website with it?** It is designed for price lists you are permitted to access:
+allowlists, pacing, caching and a 10-second minimum watch interval keep it polite. Respect each
+site's terms.
+
+**Which rows does it read?** Every data row (`<tr>` with `<td>` cells) inside the page's
+`<table>` elements. Header rows (`<thead>` or all-`<th>` rows) are skipped automatically. Use
+column indexes to pick columns. If a page has several unrelated tables, save just the price list
+or point PlumbScout at the supplier's export page. A per-table selector is on the
+[roadmap](CHANGELOG.md#unreleased).
+
+**Where is my data?** In `.history/` (snapshots) and `.cache/` next to your config, or wherever
+`history_dir` and `cache_dir` point. UI preferences are stored with Qt `QSettings`.
+
+## Contributing
+
+Issues and PRs are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md).
+
+```sh
+pip install -e ".[dev]"
+QT_QPA_PLATFORM=offscreen pytest            # full suite, including headless GUI tests
+python scripts/capture_screenshots.py        # regenerate README screenshots
+```
+
+If PlumbScout saved you from a surprise price hike, a ⭐ helps other buyers find it.
+
+## License
+
+[MIT](LICENSE). Built by [Plumbnote](https://plumbnote.com). Part of the Plumbnote open-source
+toolkit alongside [PlumbCenter](https://github.com/stepan4002/plumbcenter) and friends.

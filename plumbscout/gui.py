@@ -1,4 +1,4 @@
-"""Entrypoint for the PlumbScout 1.0.0 native PySide6 Qt 6 desktop application."""
+"""Entrypoint for the PlumbScout native PySide6 Qt 6 desktop application."""
 
 from __future__ import annotations
 
