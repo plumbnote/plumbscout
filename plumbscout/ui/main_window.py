@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QMessageBox,
     QStatusBar,
+    QSystemTrayIcon,
     QTabWidget,
     QToolBar,
     QVBoxLayout,
@@ -229,6 +230,9 @@ class PlumbScoutMainWindow(QMainWindow):
         if hasattr(self, "plumbnote_watcher"):
             self.plumbnote_watcher.stop()
         self.hide()
+        self.scanner_panel.set_auto_scan_enabled(False)
+        if getattr(self, "_tray_icon", None) is not None:
+            self._tray_icon.hide()
         self.scanner_panel.wait_for_active_scan()
         super().closeEvent(event)
 
@@ -334,6 +338,7 @@ class PlumbScoutMainWindow(QMainWindow):
         if hasattr(self.history_panel, "main_splitter"):
             self._settings.setValue("ui/historySplitter", self.history_panel.main_splitter.saveState())
         self._settings.setValue("alerts/rules", json.dumps(self.diff_panel.get_alert_rules().to_dict()))
+        self._settings.setValue("scheduler/minutes", int(self.scanner_panel.spin_auto_minutes.value()))
         self._settings.sync()
 
     def restore_ui_state(self) -> None:
@@ -364,6 +369,36 @@ class PlumbScoutMainWindow(QMainWindow):
                 self.diff_panel.set_alert_rules(AlertRules.from_dict(json.loads(raw_rules)))
             except (json.JSONDecodeError, ValueError, TypeError):
                 pass
+        raw_minutes = self._settings.value("scheduler/minutes")
+        try:
+            if raw_minutes is not None:
+                self.scanner_panel.spin_auto_minutes.setValue(int(raw_minutes))
+        except (TypeError, ValueError):
+            pass
+
+    def notify_scheduled_alerts(self, diff: Dict[str, Any]) -> int:
+        """Raise a desktop notification when a scheduled scan trips alert rules.
+
+        Returns the number of violations announced (0 when nothing fired).
+        """
+        alerts = self.diff_panel.current_alerts()
+        if not alerts:
+            return 0
+        counts = diff.get("counts", {})
+        title = f"PlumbScout: {len(alerts)} price alert(s)"
+        body = (
+            f"Changed {counts.get('changed', 0)}, removed {counts.get('removed', 0)}. "
+            + "; ".join(a.message for a in alerts[:2])
+        )
+        if QSystemTrayIcon.isSystemTrayAvailable():
+            if getattr(self, "_tray_icon", None) is None:
+                self._tray_icon = QSystemTrayIcon(self.windowIcon(), self)
+                self._tray_icon.setToolTip("PlumbScout")
+            self._tray_icon.show()
+            self._tray_icon.showMessage(title, body, QSystemTrayIcon.MessageIcon.Warning, 10000)
+        QApplication.alert(self)
+        self.set_status(f"{title} — {body}")
+        return len(alerts)
 
     def open_template_gallery(self) -> None:
         """Open the Selector Template Gallery and switch to Schema Mapper."""
@@ -384,6 +419,13 @@ class PlumbScoutMainWindow(QMainWindow):
             CommandEntry("file.demo", "Load Demo Catalogue Fixture", "File", "", self.load_demo_example),
             CommandEntry("file.open_html", "Open HTML Catalogue...", "File", "Ctrl+O", self._on_open_html_dialog),
             CommandEntry("scan.run", "Run Scan & Save Snapshot", "Scan", "Ctrl+R", self._on_toolbar_scan),
+            CommandEntry(
+                "scan.auto",
+                "Toggle Scheduled Auto-Scan",
+                "Scan",
+                "",
+                lambda: self.scanner_panel.set_auto_scan_enabled(not self.scanner_panel.is_auto_scan_enabled()),
+            ),
             CommandEntry("scan.dry_run", "Run Dry-Run Preview Scan", "Scan", "", lambda: self.scanner_panel.start_scan_async(save=False)),
             CommandEntry("history.refresh", "Refresh Snapshot History", "History", "F5", self.history_panel.refresh_history),
             CommandEntry("providers.sync", "Sync PlumbCenter Providers", "Sync", "", self._on_sync_providers_clicked),
@@ -475,6 +517,8 @@ class PlumbScoutMainWindow(QMainWindow):
                 f"Removed: {counts.get('removed', 0)}."
             )
             self.tabs.setCurrentIndex(self.TAB_DIFF)
+            if self.scanner_panel.last_scan_was_scheduled():
+                self.notify_scheduled_alerts(diff)
         if result.get("saved"):
             try:
                 merged = self._build_merged_config()

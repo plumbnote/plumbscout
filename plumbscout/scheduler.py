@@ -1,0 +1,234 @@
+"""Scheduled ("watch") scans, report writing, and webhook notifications.
+
+This module is Qt-free so the same scheduling logic powers the CLI ``watch``
+command, cron/CI jobs, and the desktop app's auto-scan timer.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import time
+import urllib.error
+import urllib.request
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional
+
+from .alerts import AlertRules, AlertViolation, evaluate_diff_alerts
+from .config import PlumbScoutConfig
+from .diff_service import (
+    export_diff_csv,
+    export_diff_html,
+    export_diff_json,
+    export_diff_markdown,
+    run_scan_workflow,
+)
+
+_INTERVAL_RE = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*([smhd]?)\s*$", re.IGNORECASE)
+_UNIT_SECONDS = {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400}
+
+#: Shortest interval allowed between scans; protects supplier sites from hammering.
+MIN_INTERVAL_SECONDS = 10.0
+
+
+def parse_interval(text: str) -> float:
+    """Parse ``"90"``, ``"30s"``, ``"15m"``, ``"6h"`` or ``"1d"`` into seconds.
+
+    Raises ValueError for malformed input or intervals shorter than
+    :data:`MIN_INTERVAL_SECONDS`.
+    """
+    match = _INTERVAL_RE.match(str(text or ""))
+    if not match:
+        raise ValueError(f"Invalid interval {text!r} (use e.g. 30s, 15m, 6h, 1d)")
+    seconds = float(match.group(1)) * _UNIT_SECONDS[match.group(2).lower()]
+    if seconds < MIN_INTERVAL_SECONDS:
+        raise ValueError(f"Interval must be at least {MIN_INTERVAL_SECONDS:g} seconds")
+    return seconds
+
+
+def render_report(diff_result: Dict[str, Any], fmt: str) -> str:
+    """Render a detailed diff as json, csv, md or html."""
+    fmt = fmt.lower().lstrip(".")
+    if fmt == "json":
+        return export_diff_json(diff_result)
+    if fmt == "csv":
+        return export_diff_csv(diff_result)
+    if fmt in ("md", "markdown"):
+        return export_diff_markdown(diff_result)
+    if fmt in ("html", "htm"):
+        return export_diff_html(diff_result)
+    raise ValueError(f"Unsupported report format: {fmt!r} (use json, csv, md or html)")
+
+
+def write_report(diff_result: Dict[str, Any], path: Path) -> Path:
+    """Write a diff report, picking the format from the file extension."""
+    path = Path(path)
+    content = render_report(diff_result, path.suffix or "json")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content, encoding="utf-8", newline="")
+    return path
+
+
+def validate_webhook_url(url: str) -> str:
+    """Accept only https:// webhook URLs (http://localhost is allowed for testing)."""
+    url = (url or "").strip()
+    if url.startswith("https://"):
+        return url
+    if re.match(r"^http://(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(/|$)", url):
+        return url
+    raise ValueError("Webhook URL must use https:// (http:// is only allowed for localhost)")
+
+
+def build_webhook_payload(
+    source: str,
+    diff_result: Dict[str, Any],
+    alerts: List[AlertViolation],
+    snapshot_id: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Build a JSON payload that Slack, Discord and generic receivers all accept.
+
+    ``text`` (Slack) and ``content`` (Discord) carry a human summary; the
+    structured fields carry the machine-readable detail.
+    """
+    counts = diff_result.get("counts") or {}
+    summary = (
+        f"PlumbScout: {source} — added {counts.get('added', 0)}, "
+        f"changed {counts.get('changed', 0)}, removed {counts.get('removed', 0)}"
+    )
+    if alerts:
+        summary += f" · {len(alerts)} alert(s): " + "; ".join(a.message for a in alerts[:3])
+        if len(alerts) > 3:
+            summary += f" (+{len(alerts) - 3} more)"
+    return {
+        "text": summary,
+        "content": summary[:2000],
+        "source": source,
+        "snapshot_id": snapshot_id,
+        "counts": counts,
+        "alerts": [
+            {"severity": a.severity, "rule": a.rule, "message": a.message, "unique_key": a.unique_key}
+            for a in alerts
+        ],
+        "timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    }
+
+
+def post_webhook(url: str, payload: Dict[str, Any], timeout: float = 10.0) -> int:
+    """POST a JSON payload to a webhook; returns the HTTP status code."""
+    url = validate_webhook_url(url)
+    body = json.dumps(payload).encode("utf-8")
+    request = urllib.request.Request(
+        url,
+        data=body,
+        headers={"Content-Type": "application/json", "User-Agent": "PlumbScout"},
+        method="POST",
+    )
+    with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310 — scheme validated above
+        return int(response.status)
+
+
+def has_changes(diff_result: Dict[str, Any]) -> bool:
+    counts = diff_result.get("counts") or {}
+    return any(int(counts.get(k, 0) or 0) > 0 for k in ("added", "changed", "removed"))
+
+
+@dataclass
+class WatchRun:
+    """Outcome of one scheduled scan."""
+
+    run: int
+    started_at: str
+    ok: bool
+    diff: Dict[str, Any] = field(default_factory=dict)
+    alerts: List[AlertViolation] = field(default_factory=list)
+    snapshot_id: Optional[str] = None
+    error: Optional[str] = None
+    notified: bool = False
+
+
+def scan_once(
+    source: str,
+    config: PlumbScoutConfig,
+    rules: AlertRules,
+    *,
+    run: int = 1,
+    offline: bool = False,
+    refresh: bool = False,
+    save: bool = True,
+    report_path: Optional[Path] = None,
+    webhook_url: Optional[str] = None,
+    notify_on: str = "alerts",
+) -> WatchRun:
+    """Run one scan, evaluate alerts, write the report, and notify the webhook.
+
+    ``notify_on`` is ``"alerts"`` (only when a rule fires), ``"changes"`` (any
+    added/changed/removed row) or ``"always"``.
+    """
+    started = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    try:
+        result = run_scan_workflow(source, config, offline=offline, refresh=refresh, save=save)
+    except Exception as exc:  # noqa: BLE001 — a failed run must not kill the watch loop
+        return WatchRun(run=run, started_at=started, ok=False, error=str(exc))
+
+    diff = result.get("diff") or {}
+    alerts = evaluate_diff_alerts(diff, rules)
+    outcome = WatchRun(
+        run=run,
+        started_at=started,
+        ok=True,
+        diff=diff,
+        alerts=alerts,
+        snapshot_id=result.get("snapshot_id"),
+    )
+    if report_path is not None:
+        write_report(diff, report_path)
+
+    should_notify = (
+        notify_on == "always"
+        or (notify_on == "changes" and has_changes(diff))
+        or (notify_on == "alerts" and bool(alerts))
+    )
+    if webhook_url and should_notify:
+        try:
+            post_webhook(webhook_url, build_webhook_payload(source, diff, alerts, outcome.snapshot_id))
+            outcome.notified = True
+        except (urllib.error.URLError, OSError, ValueError) as exc:
+            outcome.error = f"webhook failed: {exc}"
+    return outcome
+
+
+def run_watch(
+    source: str,
+    config: PlumbScoutConfig,
+    rules: AlertRules,
+    *,
+    interval: float,
+    max_runs: Optional[int] = None,
+    on_run: Optional[Callable[[WatchRun], None]] = None,
+    stop_on_alert: bool = False,
+    sleep: Callable[[float], None] = time.sleep,
+    **scan_kwargs: Any,
+) -> List[WatchRun]:
+    """Scan ``source`` every ``interval`` seconds until ``max_runs`` is reached.
+
+    ``max_runs=None`` runs until interrupted (Ctrl+C). ``sleep`` is injectable
+    for tests.
+    """
+    if max_runs is not None and max_runs < 1:
+        raise ValueError("max_runs must be >= 1")
+    runs: List[WatchRun] = []
+    run = 0
+    while max_runs is None or run < max_runs:
+        run += 1
+        outcome = scan_once(source, config, rules, run=run, **scan_kwargs)
+        runs.append(outcome)
+        if on_run is not None:
+            on_run(outcome)
+        if stop_on_alert and outcome.alerts:
+            break
+        if max_runs is not None and run >= max_runs:
+            break
+        sleep(interval)
+    return runs

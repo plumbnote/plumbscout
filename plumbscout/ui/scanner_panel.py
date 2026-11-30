@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Dict, Optional
 
-from PySide6.QtCore import QThread, Signal
+from PySide6.QtCore import QThread, QTimer, Signal
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -77,6 +77,9 @@ class ScannerPanelWidget(QWidget):
         self._config: PlumbScoutConfig = create_default_config()
         self._active_worker: Optional[_ScanWorker] = None
         self._last_result: Optional[Dict[str, Any]] = None
+        self._last_scan_was_scheduled = False
+        self.auto_scan_timer = QTimer(self)
+        self.auto_scan_timer.timeout.connect(self._on_auto_scan_tick)
         self._build_ui()
         self.set_config(self._config)
 
@@ -140,6 +143,17 @@ class ScannerPanelWidget(QWidget):
         self.chk_refresh = QCheckBox("Refresh (bypass cache)", self)
         flags_row.addWidget(self.chk_offline)
         flags_row.addWidget(self.chk_refresh)
+        flags_row.addSpacing(24)
+        self.chk_auto_scan = QCheckBox("Auto-scan every", self)
+        self.chk_auto_scan.setToolTip("Re-scan the source on a schedule and save a snapshot each time")
+        self.spin_auto_minutes = QSpinBox(self)
+        self.spin_auto_minutes.setRange(1, 7 * 24 * 60)
+        self.spin_auto_minutes.setValue(60)
+        self.spin_auto_minutes.setSuffix(" min")
+        self.auto_scan_status = QLabel("", self)
+        flags_row.addWidget(self.chk_auto_scan)
+        flags_row.addWidget(self.spin_auto_minutes)
+        flags_row.addWidget(self.auto_scan_status)
         flags_row.addStretch(1)
         root.addLayout(flags_row)
 
@@ -167,6 +181,51 @@ class ScannerPanelWidget(QWidget):
         self.btn_scan_save.clicked.connect(lambda: self.start_scan_async(save=True))
         self.btn_dry_run.clicked.connect(lambda: self.start_scan_async(save=False))
         self.btn_clear_cache.clicked.connect(self._on_clear_cache_clicked)
+        self.chk_auto_scan.toggled.connect(self.set_auto_scan_enabled)
+        self.spin_auto_minutes.valueChanged.connect(self._on_auto_minutes_changed)
+
+    # ------------------------------------------------------------------
+    # Scheduled auto-scan
+    # ------------------------------------------------------------------
+    def set_auto_scan_enabled(self, enabled: bool) -> None:
+        """Start or stop the recurring auto-scan timer."""
+        if self.chk_auto_scan.isChecked() != enabled:
+            self.chk_auto_scan.setChecked(enabled)  # re-enters via toggled
+            return
+        if enabled:
+            self.auto_scan_timer.start(self.auto_scan_interval_ms())
+            self.auto_scan_status.setText(f"(next in {self.spin_auto_minutes.value()} min)")
+            self._log(f"Auto-scan enabled: every {self.spin_auto_minutes.value()} min.")
+        else:
+            was_active = self.auto_scan_timer.isActive()
+            self.auto_scan_timer.stop()
+            self.auto_scan_status.setText("")
+            if was_active:
+                self._log("Auto-scan disabled.")
+
+    def is_auto_scan_enabled(self) -> bool:
+        return self.auto_scan_timer.isActive()
+
+    def auto_scan_interval_ms(self) -> int:
+        return int(self.spin_auto_minutes.value()) * 60 * 1000
+
+    def last_scan_was_scheduled(self) -> bool:
+        """True when the most recent completed scan was started by the auto-scan timer."""
+        return self._last_scan_was_scheduled
+
+    def _on_auto_minutes_changed(self, _value: int) -> None:
+        if self.auto_scan_timer.isActive():
+            self.auto_scan_timer.start(self.auto_scan_interval_ms())
+            self.auto_scan_status.setText(f"(next in {self.spin_auto_minutes.value()} min)")
+
+    def _on_auto_scan_tick(self) -> None:
+        if self.is_scanning():
+            self._log("Auto-scan skipped: previous scan still running.")
+            return
+        stamp = datetime.now().strftime("%H:%M")
+        self.auto_scan_status.setText(f"(last run {stamp}, every {self.spin_auto_minutes.value()} min)")
+        if self.start_scan_async(save=True):
+            self._last_scan_was_scheduled = True
 
     def set_config(self, cfg: PlumbScoutConfig) -> None:
         """Populate all controls from a PlumbScoutConfig."""
@@ -247,7 +306,8 @@ class ScannerPanelWidget(QWidget):
 
         self._config = cfg
         self._last_result = None
-        mode = "save snapshot" if save else "dry-run"
+        self._last_scan_was_scheduled = False
+        mode ="save snapshot" if save else "dry-run"
         self._log(f"Starting scan ({mode}): {source}")
         self._set_scanning_state(True)
 
