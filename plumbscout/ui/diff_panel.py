@@ -8,19 +8,23 @@ from typing import Any, Dict, List, Optional
 
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
+    QDoubleSpinBox,
     QFileDialog,
     QHBoxLayout,
     QHeaderView,
     QLabel,
     QLineEdit,
     QPushButton,
+    QSpinBox,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
     QWidget,
 )
 
+from ..alerts import AlertRules, AlertViolation, evaluate_diff_alerts
 from ..diff_service import (
     export_diff_csv,
     export_diff_html,
@@ -47,6 +51,7 @@ class DiffPanelWidget(QWidget):
         super().__init__(parent)
         self._diff_result: Dict[str, Any] = {}
         self._all_rows: List[Dict[str, Any]] = []
+        self._alerts: List[AlertViolation] = []
         self._build_ui()
 
     def _build_ui(self) -> None:
@@ -66,6 +71,38 @@ class DiffPanelWidget(QWidget):
             kpi_row.addSpacing(20)
         kpi_row.addStretch(1)
         root.addLayout(kpi_row)
+
+        alerts_row = QHBoxLayout()
+        self.chk_alerts_enabled = QCheckBox("Alert Rules", self)
+        self.chk_alerts_enabled.setChecked(True)
+        self.spin_max_increase_pct = QDoubleSpinBox(self)
+        self.spin_max_increase_pct.setRange(0.0, 1000.0)
+        self.spin_max_increase_pct.setDecimals(1)
+        self.spin_max_increase_pct.setSuffix("%")
+        self.spin_max_increase_pct.setValue(10.0)
+        self.spin_max_decrease_pct = QDoubleSpinBox(self)
+        self.spin_max_decrease_pct.setRange(0.0, 100.0)
+        self.spin_max_decrease_pct.setDecimals(1)
+        self.spin_max_decrease_pct.setSuffix("%")
+        self.spin_max_decrease_pct.setValue(20.0)
+        self.spin_max_removed = QSpinBox(self)
+        self.spin_max_removed.setRange(0, 10000)
+        self.spin_max_removed.setValue(1)
+
+        alerts_row.addWidget(self.chk_alerts_enabled)
+        alerts_row.addSpacing(8)
+        alerts_row.addWidget(QLabel("Max Rise:", self))
+        alerts_row.addWidget(self.spin_max_increase_pct)
+        alerts_row.addWidget(QLabel("Max Drop:", self))
+        alerts_row.addWidget(self.spin_max_decrease_pct)
+        alerts_row.addWidget(QLabel("Max Removed:", self))
+        alerts_row.addWidget(self.spin_max_removed)
+        alerts_row.addStretch(1)
+        root.addLayout(alerts_row)
+
+        self.alert_banner = QLabel("Alerts: 0 threshold violations", self)
+        self.alert_banner.setWordWrap(True)
+        root.addWidget(self.alert_banner)
 
         filter_row = QHBoxLayout()
         self.filter_combo = QComboBox(self)
@@ -102,6 +139,10 @@ class DiffPanelWidget(QWidget):
 
         self.filter_combo.currentTextChanged.connect(self.apply_filters)
         self.search_edit.textChanged.connect(self.apply_filters)
+        self.chk_alerts_enabled.stateChanged.connect(self.evaluate_alerts)
+        self.spin_max_increase_pct.valueChanged.connect(self.evaluate_alerts)
+        self.spin_max_decrease_pct.valueChanged.connect(self.evaluate_alerts)
+        self.spin_max_removed.valueChanged.connect(self.evaluate_alerts)
         self.btn_export_json.clicked.connect(lambda: self._export_dialog("json"))
         self.btn_export_csv.clicked.connect(lambda: self._export_dialog("csv"))
         self.btn_export_md.clicked.connect(lambda: self._export_dialog("md"))
@@ -128,6 +169,55 @@ class DiffPanelWidget(QWidget):
             rows = self._build_rows_from_keys(self._diff_result)
         self._all_rows = [self._normalize_row(r) for r in rows]
         self.apply_filters()
+        self.evaluate_alerts()
+
+    def get_alert_rules(self) -> AlertRules:
+        """Return current AlertRules from the rule threshold controls."""
+        inc = self.spin_max_increase_pct.value()
+        dec = self.spin_max_decrease_pct.value()
+        rem = self.spin_max_removed.value()
+        return AlertRules(
+            enabled=self.chk_alerts_enabled.isChecked(),
+            max_price_increase_pct=inc if inc > 0 else None,
+            max_price_decrease_pct=dec if dec > 0 else None,
+            max_removed_count=rem if rem > 0 else None,
+        )
+
+    def set_alert_rules(self, rules: AlertRules) -> None:
+        """Populate threshold controls from AlertRules and re-evaluate."""
+        self.chk_alerts_enabled.setChecked(bool(rules.enabled))
+        self.spin_max_increase_pct.setValue(float(rules.max_price_increase_pct or 0.0))
+        self.spin_max_decrease_pct.setValue(float(rules.max_price_decrease_pct or 0.0))
+        self.spin_max_removed.setValue(int(rules.max_removed_count or 0))
+        self.evaluate_alerts()
+
+    def current_alerts(self) -> List[AlertViolation]:
+        """Return the latest list of triggered AlertViolation objects."""
+        return list(self._alerts)
+
+    def evaluate_alerts(self) -> List[AlertViolation]:
+        """Evaluate AlertRules against the loaded diff and update the alert banner."""
+        rules = self.get_alert_rules()
+        self._alerts = evaluate_diff_alerts(self._diff_result, rules)
+        if not rules.enabled:
+            self.alert_banner.setText("Alerts: disabled")
+            self.alert_banner.setStyleSheet("")
+            self.alert_banner.setToolTip("")
+            return []
+        if not self._alerts:
+            self.alert_banner.setText("Alerts: 0 threshold violations")
+            self.alert_banner.setStyleSheet(f"color: {COLOR_ADDED}; font-weight: bold;")
+            self.alert_banner.setToolTip("")
+            return []
+
+        has_critical = any(v.severity == "critical" for v in self._alerts)
+        color = COLOR_REMOVED if has_critical else COLOR_CHANGED
+        preview = "; ".join(v.message for v in self._alerts[:2])
+        extra = f" (+{len(self._alerts) - 2} more)" if len(self._alerts) > 2 else ""
+        self.alert_banner.setText(f"Alerts: {len(self._alerts)} violation(s) — {preview}{extra}")
+        self.alert_banner.setStyleSheet(f"color: {color}; font-weight: bold;")
+        self.alert_banner.setToolTip("\n".join(f"[{v.severity.upper()}] {v.message}" for v in self._alerts))
+        return list(self._alerts)
 
     def apply_filters(self) -> None:
         """Apply status filter and search text to visible table rows."""

@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QUndoCommand, QUndoStack
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -27,6 +28,37 @@ from PySide6.QtWidgets import (
 from ..config import ConfigValidationError, PlumbScoutConfig, create_default_config
 from ..diff_service import preview_html_table
 from ..extraction import Extractor, ValidationError
+from ..templates import SelectorTemplate
+from .template_gallery import TemplateGalleryDialog
+
+
+SchemaRowState = Tuple[str, str, int, bool, bool, bool]
+
+
+class _SchemaStateCommand(QUndoCommand):
+    """Undo/redo command storing before/after schema table snapshots."""
+
+    def __init__(
+        self,
+        mapper: "SchemaMapperWidget",
+        before: List[SchemaRowState],
+        after: List[SchemaRowState],
+        description: str,
+    ) -> None:
+        super().__init__(description)
+        self._mapper = mapper
+        self._before = list(before)
+        self._after = list(after)
+        self._first_redo = True
+
+    def undo(self) -> None:
+        self._mapper._apply_row_snapshot(self._before)
+
+    def redo(self) -> None:
+        if self._first_redo:
+            self._first_redo = False
+            return
+        self._mapper._apply_row_snapshot(self._after)
 
 
 class SchemaMapperWidget(QWidget):
@@ -51,6 +83,9 @@ class SchemaMapperWidget(QWidget):
         self._base_config: PlumbScoutConfig = create_default_config()
         self._config_provider = None
         self._html_text = ""
+        self._restoring_snapshot = False
+        self._last_row_snapshot: List[SchemaRowState] = []
+        self.undo_stack = QUndoStack(self)
         self._build_ui()
         self.set_config(self._base_config)
 
@@ -64,10 +99,12 @@ class SchemaMapperWidget(QWidget):
         btn_row = QHBoxLayout()
         self.btn_load_html = QPushButton("Load HTML File", self)
         self.btn_load_demo = QPushButton("Load Demo", self)
+        self.btn_templates = QPushButton("Template Gallery…", self)
         self.btn_load_config = QPushButton("Load Config JSON", self)
         self.btn_save_config = QPushButton("Save Config JSON", self)
         btn_row.addWidget(self.btn_load_html)
         btn_row.addWidget(self.btn_load_demo)
+        btn_row.addWidget(self.btn_templates)
         btn_row.addWidget(self.btn_load_config)
         btn_row.addWidget(self.btn_save_config)
         btn_row.addStretch(1)
@@ -103,9 +140,15 @@ class SchemaMapperWidget(QWidget):
         schema_toolbar = QHBoxLayout()
         self.btn_add_field = QPushButton("Add Field", schema_pane)
         self.btn_remove_field = QPushButton("Remove Field", schema_pane)
+        self.btn_undo = QPushButton("Undo", schema_pane)
+        self.btn_redo = QPushButton("Redo", schema_pane)
+        self.btn_undo.setEnabled(False)
+        self.btn_redo.setEnabled(False)
         self.btn_run_preview = QPushButton("Run Extraction Preview", schema_pane)
         schema_toolbar.addWidget(self.btn_add_field)
         schema_toolbar.addWidget(self.btn_remove_field)
+        schema_toolbar.addWidget(self.btn_undo)
+        schema_toolbar.addWidget(self.btn_redo)
         schema_toolbar.addStretch(1)
         schema_toolbar.addWidget(self.btn_run_preview)
         schema_layout.addLayout(schema_toolbar)
@@ -135,13 +178,18 @@ class SchemaMapperWidget(QWidget):
 
         self.btn_load_html.clicked.connect(self._on_load_html_clicked)
         self.btn_load_demo.clicked.connect(self._on_load_demo_clicked)
+        self.btn_templates.clicked.connect(self._on_open_template_gallery)
         self.btn_load_config.clicked.connect(self._on_load_config_clicked)
         self.btn_save_config.clicked.connect(self._on_save_config_clicked)
         self.btn_inspect.clicked.connect(self._on_inspect_table)
         self.btn_add_field.clicked.connect(self._on_add_field)
         self.btn_remove_field.clicked.connect(self._on_remove_field)
+        self.btn_undo.clicked.connect(self.undo)
+        self.btn_redo.clicked.connect(self.redo)
         self.btn_run_preview.clicked.connect(self._on_run_preview)
         self.schema_table.itemChanged.connect(self._on_schema_item_changed)
+        self.undo_stack.canUndoChanged.connect(self.btn_undo.setEnabled)
+        self.undo_stack.canRedoChanged.connect(self.btn_redo.setEnabled)
 
     def get_config(self) -> PlumbScoutConfig:
         """Build a PlumbScoutConfig from the schema mapping table."""
@@ -152,7 +200,110 @@ class SchemaMapperWidget(QWidget):
     def set_config(self, cfg: PlumbScoutConfig) -> None:
         """Populate the schema table from a PlumbScoutConfig."""
         self._base_config = cfg
-        self._populate_schema_table(cfg)
+        self._restoring_snapshot = True
+        try:
+            self._populate_schema_table(cfg)
+            self._last_row_snapshot = self._capture_row_snapshot()
+            self.undo_stack.clear()
+        finally:
+            self._restoring_snapshot = False
+
+    def can_undo(self) -> bool:
+        return self.undo_stack.canUndo()
+
+    def can_redo(self) -> bool:
+        return self.undo_stack.canRedo()
+
+    def undo(self) -> None:
+        if self.undo_stack.canUndo():
+            self.undo_stack.undo()
+
+    def redo(self) -> None:
+        if self.undo_stack.canRedo():
+            self.undo_stack.redo()
+
+    def create_template_gallery(self) -> TemplateGalleryDialog:
+        dlg = TemplateGalleryDialog(parent=self)
+        dlg.templateApplied.connect(self.apply_template)
+        return dlg
+
+    def apply_template(self, tmpl: SelectorTemplate, load_sample_html: bool = True) -> None:
+        """Apply a SelectorTemplate onto the schema table (undoable)."""
+        before = self._capture_row_snapshot()
+        ext = tmpl.to_extraction_config()
+        after: List[SchemaRowState] = [
+            (
+                field_name,
+                ext.schema[field_name],
+                ext.column_indexes.get(field_name, idx),
+                field_name in ext.required_fields,
+                field_name in ext.price_fields,
+                field_name in ext.unique_key_fields,
+            )
+            for idx, field_name in enumerate(ext.schema.keys())
+        ]
+        self._apply_row_snapshot(after)
+        if before != after:
+            self.undo_stack.push(_SchemaStateCommand(self, before, after, f"Apply template: {tmpl.name}"))
+        if load_sample_html and tmpl.sample_html:
+            self.load_html_text(tmpl.sample_html)
+            self._on_inspect_table()
+            self.run_preview()
+
+    def _capture_row_snapshot(self) -> List[SchemaRowState]:
+        rows: List[SchemaRowState] = []
+        for row in range(self.schema_table.rowCount()):
+            name_item = self.schema_table.item(row, 0)
+            name = (name_item.text() if name_item else "").strip()
+            type_combo = self._type_combo_at(row)
+            field_type = type_combo.currentText() if type_combo else "str"
+            col_spin = self._col_spin_at(row)
+            col_idx = int(col_spin.value()) if col_spin is not None else row
+            rows.append(
+                (
+                    name,
+                    field_type,
+                    col_idx,
+                    self._checkbox_at(row, 3).isChecked(),
+                    self._checkbox_at(row, 4).isChecked(),
+                    self._checkbox_at(row, 5).isChecked(),
+                )
+            )
+        return rows
+
+    def _apply_row_snapshot(self, rows: List[SchemaRowState]) -> None:
+        self._restoring_snapshot = True
+        try:
+            self.schema_table.blockSignals(True)
+            self.schema_table.setRowCount(0)
+            for name, field_type, col_idx, req, price, ukey in rows:
+                self._append_schema_row(
+                    name,
+                    field_type,
+                    col_idx,
+                    required=req,
+                    price=price,
+                    unique_key=ukey,
+                )
+            self.schema_table.blockSignals(False)
+            self._last_row_snapshot = self._capture_row_snapshot()
+        finally:
+            self._restoring_snapshot = False
+        try:
+            cfg = self.get_config()
+        except ConfigValidationError:
+            return
+        self._base_config = cfg
+        self.configChanged.emit(cfg)
+
+    def _record_undo_edit(self, description: str) -> None:
+        if self._restoring_snapshot:
+            return
+        current = self._capture_row_snapshot()
+        if current != self._last_row_snapshot:
+            before = list(self._last_row_snapshot)
+            self._last_row_snapshot = list(current)
+            self.undo_stack.push(_SchemaStateCommand(self, before, current, description))
 
     def load_html_text(self, html: str) -> None:
         """Set HTML editor text and emit htmlLoaded (no file dialogs)."""
@@ -374,6 +525,9 @@ class SchemaMapperWidget(QWidget):
         return records
 
     def _emit_config_changed(self, *_args: Any) -> None:
+        if self._restoring_snapshot:
+            return
+        self._record_undo_edit("Edit schema")
         try:
             cfg = self.get_config()
         except ConfigValidationError:
@@ -383,6 +537,10 @@ class SchemaMapperWidget(QWidget):
 
     def _on_schema_item_changed(self, _item: QTableWidgetItem) -> None:
         self._emit_config_changed()
+
+    def _on_open_template_gallery(self) -> None:
+        dlg = self.create_template_gallery()
+        dlg.exec()
 
     def _on_inspect_table(self) -> None:
         html = self.html_editor.toPlainText()
