@@ -1,4 +1,4 @@
-"""Main window for the PlumbScout 1.0.0 native PySide6 Qt 6 desktop application."""
+"""Main window for the PlumbScout native PySide6 Qt 6 desktop application."""
 
 from __future__ import annotations
 
@@ -88,9 +88,9 @@ class PlumbScoutMainWindow(QMainWindow):
         self.history_panel = HistoryPanelWidget(self)
 
         self.tabs.addTab(self.schema_mapper, "1. Schema Mapper")
-        self.tabs.addTab(self.scanner_panel, "2. Allowlist & Cache Scanner")
+        self.tabs.addTab(self.scanner_panel, "2. Allowlist && Cache Scanner")
         self.tabs.addTab(self.diff_panel, "3. Price Diff Table")
-        self.tabs.addTab(self.history_panel, "4. Snapshot History & Export")
+        self.tabs.addTab(self.history_panel, "4. Snapshot History && Export")
 
         layout.addWidget(self.tabs)
         self.setCentralWidget(central)

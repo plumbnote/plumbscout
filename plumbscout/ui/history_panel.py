@@ -124,6 +124,10 @@ class HistoryPanelWidget(QWidget):
             )
         if entries:
             self.snapshots_table.selectRow(0)
+        # Row 0 may already have been selected before the reload, in which case Qt
+        # emits no selection change; sync the detail table explicitly so it never
+        # shows records from a snapshot that is no longer in that row.
+        self._on_snapshot_selection()
 
     def inspect_snapshot(self, snap_id: str) -> None:
         """Load one snapshot's records into the detail table."""

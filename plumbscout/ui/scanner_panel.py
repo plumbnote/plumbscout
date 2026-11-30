@@ -158,7 +158,7 @@ class ScannerPanelWidget(QWidget):
         root.addLayout(flags_row)
 
         action_row = QHBoxLayout()
-        self.btn_scan_save = QPushButton("Scan & Save Snapshot", self)
+        self.btn_scan_save = QPushButton("Scan && Save Snapshot", self)
         self.btn_dry_run = QPushButton("Dry-Run Preview", self)
         self.btn_clear_cache = QPushButton("Clear Cache", self)
         action_row.addWidget(self.btn_scan_save)

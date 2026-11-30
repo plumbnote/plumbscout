@@ -227,6 +227,33 @@ def test_cli_watch_single_run_and_bad_interval(tmp_path: Path):
     assert _cli("watch", str(source), "--webhook", "http://example.com", "--max-runs", "1", cwd=tmp_path).returncode == 2
 
 
+def test_history_refresh_shows_records_of_newest_snapshot(tmp_path: Path):
+    """Regression: refreshing after a new scan must not keep the old snapshot's records."""
+    from plumbscout.gui import create_application
+    from plumbscout.snapshot import SnapshotHistory
+    from plumbscout.ui.history_panel import HistoryPanelWidget
+
+    app = create_application(["plumbscout-test"])
+    cfg = _config(tmp_path)
+    history = SnapshotHistory(cfg.snapshot)
+    history.save_snapshot([{"unique_key": "P-1", "data": {"sku": "P-1", "price": "10"}}])
+    panel = HistoryPanelWidget()
+    try:
+        panel.set_config(cfg)
+        panel.refresh_history()
+        assert panel.records_table.item(0, 1).text() == "10"
+
+        import time
+
+        time.sleep(1.1)  # created_at has one-second resolution
+        history.save_snapshot([{"unique_key": "P-1", "data": {"sku": "P-1", "price": "12"}}])
+        panel.refresh_history()
+        assert panel.records_table.item(0, 1).text() == "12"
+    finally:
+        panel.deleteLater()
+        app.processEvents()
+
+
 def test_gui_auto_scan_timer_and_tray_notification(tmp_path: Path):
     from PySide6.QtCore import QSettings
 
