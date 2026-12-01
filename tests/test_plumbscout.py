@@ -1,16 +1,15 @@
 """Test suite for PlumbScout – extraction, retrieval, snapshot, comparison behaviours."""
 
-import json
 import tempfile
 from decimal import Decimal
 from pathlib import Path
 
 import pytest
 
-from plumbscout.config import PlumbScoutConfig, ExtractionConfig, SnapshotConfig, RetrievalConfig, ConfigValidationError
+from plumbscout.config import ExtractionConfig, SnapshotConfig, RetrievalConfig, ConfigValidationError
 from plumbscout.extraction import Extractor, ValidationError, parse_fixture
 from plumbscout.retrieval import Retriever, RetrievalError
-from plumbscout.snapshot import SnapshotHistory, save_snapshot, latest_snapshot, compare_records, _canonical
+from plumbscout.snapshot import SnapshotHistory, latest_snapshot, compare_records, _canonical
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -336,3 +335,28 @@ def test_extraction_unique_key_parts_must_be_nonempty():
     extractor = _make_extractor(key_fields={"sku", "price"})
     with pytest.raises(ValidationError):
         extractor.extract_table("<table><tr><td></td><td>10.00</td></tr></table>")
+
+
+def test_latest_snapshot_ignores_clock_ties_and_mtime(tmp_path, monkeypatch):
+    """Back-to-back saves in one clock tick, or a git checkout that resets mtimes,
+    must still resolve "latest" to the last snapshot saved."""
+    import os
+    from datetime import datetime as real_datetime
+
+    import plumbscout.snapshot as snapshot_module
+
+    class FrozenDatetime(real_datetime):
+        @classmethod
+        def utcnow(cls):
+            return real_datetime(2026, 1, 1, 12, 0, 0)
+
+    monkeypatch.setattr(snapshot_module, "datetime", FrozenDatetime)
+    history = SnapshotHistory(SnapshotConfig(history_dir=tmp_path))
+    ids = [history.save_snapshot([{"unique_key": "P-1", "data": {"price": str(n)}}]) for n in range(3)]
+
+    # Oldest snapshot gets the newest mtime, as a fresh checkout can do.
+    for age, snap_id in enumerate(ids):
+        os.utime(tmp_path / f"{snap_id}.json", (1_000_000 - age, 1_000_000 - age))
+
+    assert history.latest_snapshot()["id"] == ids[-1]
+    assert [s["id"] for s in history.list_snapshots()] == ids[::-1]

@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- "Latest snapshot" could pick an older snapshot when two scans were saved in the same clock tick
+  (Windows) or when a committed `.history/` was checked out fresh (GitHub Actions recipe), so a
+  scan could be diffed against the wrong baseline. Snapshots now order by a strictly increasing
+  `created_at`.
+
 ### Planned
 
 - Per-table selector for pages with several `<table>` elements.
@@ -92,5 +99,3 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 [Unreleased]: https://github.com/stepan4002/plumbscout/compare/v1.1.0...HEAD
 [1.1.0]: https://github.com/stepan4002/plumbscout/releases/tag/v1.1.0
-[1.0.0]: https://github.com/stepan4002/plumbscout/releases/tag/v1.0.0
-[0.1.0]: https://github.com/stepan4002/plumbscout/releases/tag/v0.1.0

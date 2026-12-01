@@ -6,7 +6,7 @@ import json
 import os
 import tempfile
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -70,9 +70,20 @@ class SnapshotHistory:
         snap_id = str(uuid.uuid4())
         # Canonicalize records so Decimal values become strings before JSON serialization
         canonical_records = _canonical(records)
+        # created_at orders history, so keep it strictly increasing: back-to-back saves can
+        # share a clock tick on Windows.
+        created = datetime.utcnow()
+        newest = self.latest_snapshot()
+        if newest is not None:
+            try:
+                previous = datetime.fromisoformat(newest.get("created_at"))
+                if created <= previous:
+                    created = previous + timedelta(microseconds=1)
+            except (TypeError, ValueError):
+                pass
         snap = {
             "id": snap_id,
-            "created_at": datetime.utcnow().isoformat(),
+            "created_at": created.isoformat(),
             "records": canonical_records,
         }
         # Atomic write via tempfile + os.replace
@@ -91,24 +102,30 @@ class SnapshotHistory:
     # Loading helpers
     # ------------------------------------------------------------------
     def latest_snapshot(self) -> Optional[Dict[str, Any]]:
-        """Return the most recent snapshot (by mtime) or None if no snapshots exist.
+        """Return the most recent snapshot or None if no snapshots exist.
 
-        Only files whose content contains a ``records`` key are treated as snapshots,
-        so a stray config JSON in the same directory is not mistaken for one.
+        Ordered like ``list_snapshots``: ``created_at`` first, file mtime as tie-break.
+        mtime alone is unreliable (coarse on Windows, reset by a git checkout of a
+        committed history). Only files whose content contains a ``records`` key are
+        treated as snapshots, so a stray config JSON is not mistaken for one.
         """
         if not self._history_dir.exists():
             return None
-        # Newest first
-        files = sorted(
-            (p for p in self._history_dir.glob("*.json")),
-            key=lambda p: p.stat().st_mtime,
-            reverse=True,
-        )
-        for f in files:
+        best: Optional[Dict[str, Any]] = None
+        best_key: Optional[tuple] = None
+        for f in self._history_dir.glob("*.json"):
             data = _read_snapshot_file(f)
-            if data is not None:
-                return data
-        return None
+            if data is None:
+                continue
+            try:
+                mtime = f.stat().st_mtime
+            except OSError:
+                mtime = 0.0
+            created_at = data.get("created_at")
+            key = (created_at if isinstance(created_at, str) else "", mtime)
+            if best_key is None or key > best_key:
+                best, best_key = data, key
+        return best
 
     def load_snapshot(self, snap_id: str) -> Optional[Dict[str, Any]]:
         """Load a specific snapshot by its UUID."""
