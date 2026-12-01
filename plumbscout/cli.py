@@ -8,7 +8,7 @@ from pathlib import Path
 
 from . import __version__
 from .alerts import AlertRules, evaluate_diff_alerts
-from .config import PlumbScoutConfig, ConfigValidationError
+from .config import PlumbScoutConfig, ConfigValidationError, read_config_json
 from .diff_service import compute_detailed_diff
 from .extraction import Extractor, ValidationError
 from .retrieval import Retriever, RetrievalError
@@ -247,10 +247,10 @@ def _alert_rules_from_args(args) -> AlertRules:
     config_path = getattr(args, "config", None)
     if config_path:
         try:
-            raw = json.loads(Path(config_path).read_text(encoding="utf-8"))
+            raw = read_config_json(config_path)
             if isinstance(raw, dict) and isinstance(raw.get("alerts"), dict):
                 data = dict(raw["alerts"])
-        except (OSError, json.JSONDecodeError):
+        except (OSError, ValueError):
             data = {}
     for attr, key in (
         ("max_rise", "max_price_increase_pct"),
@@ -363,11 +363,11 @@ def _add_alert_args(parser, stop_text: str = "Exit with status 1 when an alert r
 
 def _load_config_from_file(path: Path) -> PlumbScoutConfig:
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = read_config_json(path)
         return PlumbScoutConfig.from_dict(data)
     except ConfigValidationError as e:
         raise SystemExit(f"Configuration error: {e}")
-    except json.JSONDecodeError as e:
+    except ValueError as e:  # JSONDecodeError and UnicodeDecodeError
         raise SystemExit(f"Invalid JSON in {path}: {e}")
 
 

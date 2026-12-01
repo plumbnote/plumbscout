@@ -13,6 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (Windows) or when a committed `.history/` was checked out fresh (GitHub Actions recipe), so a
   scan could be diffed against the wrong baseline. Snapshots now order by a strictly increasing
   `created_at`.
+- Config files saved with a byte-order mark (what Windows PowerShell's `>` writes, as in the
+  README's `plumbscout templates named_catalogue > scout.json`) failed with "Invalid JSON", and
+  their `alerts` block was silently ignored. UTF-8 and UTF-16 BOMs are now accepted.
 
 ### Planned
 

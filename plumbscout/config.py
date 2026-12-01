@@ -1,5 +1,6 @@
 """Configuration models and validation for PlumbScout."""
 
+import json
 import math
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -9,6 +10,17 @@ from typing import Any, Dict, Optional, Set
 class ConfigValidationError(Exception):
     """Raised when configuration fails validation."""
     pass
+
+
+def read_config_json(path: Path | str) -> Any:
+    """Parse a JSON config file, accepting a UTF-8 or UTF-16 byte-order mark.
+
+    Windows PowerShell's ``>`` (e.g. ``plumbscout templates X > scout.json``) writes
+    a BOM, which plain ``utf-8`` decoding rejects.
+    """
+    raw = Path(path).read_bytes()
+    encoding = "utf-16" if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig"
+    return json.loads(raw.decode(encoding))
 
 
 @dataclass

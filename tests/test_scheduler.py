@@ -217,6 +217,30 @@ def test_cli_scan_fail_on_alert_and_report(tmp_path: Path):
     assert "<html" in (tmp_path / "out.html").read_text(encoding="utf-8")
 
 
+@pytest.mark.parametrize("encoding", ["utf-8-sig", "utf-16"])
+def test_cli_scan_accepts_bom_config_from_powershell_redirect(tmp_path: Path, encoding: str):
+    """`plumbscout templates X > scout.json` in Windows PowerShell writes a BOM."""
+    source = tmp_path / "c.html"
+    source.write_text(HTML_V1, encoding="utf-8")
+    cfg_path = tmp_path / "scout.json"
+    cfg_path.write_text(json.dumps({
+        "schema": {"sku": "str", "price": "decimal"},
+        "column_indexes": {"sku": 0, "price": 1},
+        "unique_key_fields": ["sku"],
+        "price_fields": ["price"],
+        "history_dir": str(tmp_path / "h"),
+        "alerts": {"max_removed_count": 1},
+    }), encoding=encoding)
+
+    first = _cli("scan", str(source), "--config", str(cfg_path), cwd=tmp_path)
+    assert first.returncode == 0, first.stderr
+    source.write_text(HTML_V2, encoding="utf-8")
+    # The config's alerts block must be read too, not silently dropped.
+    second = _cli("scan", str(source), "--config", str(cfg_path), "--fail-on-alert", cwd=tmp_path)
+    assert second.returncode == 1, second.stderr
+    assert "ALERT" in second.stderr
+
+
 def test_cli_watch_single_run_and_bad_interval(tmp_path: Path):
     source = tmp_path / "c.html"
     source.write_text(HTML_V1, encoding="utf-8")

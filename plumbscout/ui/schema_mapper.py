@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..config import ConfigValidationError, PlumbScoutConfig, create_default_config
+from ..config import ConfigValidationError, PlumbScoutConfig, create_default_config, read_config_json
 from ..diff_service import preview_html_table
 from ..extraction import Extractor, ValidationError
 from ..templates import SelectorTemplate
@@ -336,7 +336,7 @@ class SchemaMapperWidget(QWidget):
 
     def load_config_from_file(self, path: str) -> None:
         """Load flat JSON config from path (no dialogs)."""
-        data = json.loads(Path(path).read_text(encoding="utf-8"))
+        data = read_config_json(path)
         cfg = PlumbScoutConfig.from_dict(data)
         self.set_config(cfg)
         self.fullConfigLoaded.emit(cfg)
