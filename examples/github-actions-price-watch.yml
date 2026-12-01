@@ -1,0 +1,67 @@
+# Free, serverless supplier price monitoring with PlumbScout + GitHub Actions.
+#
+# 1. Put this file at .github/workflows/price-watch.yml in a (private) repo.
+# 2. Commit your PlumbScout config as scout.json. Start from a template:
+#      plumbscout templates named_catalogue > scout.json
+#    then set "allowlist": ["supplier.example.com"] and an "alerts" block.
+# 3. Set SUPPLIER_URL below. Optionally add a SLACK_WEBHOOK_URL repository secret.
+#
+# Each run scans the price list, commits the new snapshot to .history/, and
+# writes a Markdown change report to the job summary. When an alert rule fires,
+# the job fails, so GitHub emails you.
+name: Supplier price watch
+
+on:
+  schedule:
+    - cron: "17 6 * * *"   # daily at 06:17 UTC; pick an off-peak minute
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  SUPPLIER_URL: https://supplier.example.com/price-list
+  SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install PlumbScout
+        run: pipx install "plumbscout @ https://github.com/stepan4002/plumbscout/archive/v1.1.0.tar.gz"
+
+      - name: Scan supplier price list
+        id: scan
+        continue-on-error: true
+        run: plumbscout scan "$SUPPLIER_URL" --config scout.json --refresh --report report.md --fail-on-alert
+
+      - name: Publish change report
+        if: always()
+        run: |
+          if [ -f report.md ]; then cat report.md >> "$GITHUB_STEP_SUMMARY"; fi
+
+      - name: Commit snapshot history
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add .history
+          git diff --cached --quiet || git commit -m "chore: price snapshot $(date -u +%F)"
+          git push
+
+      - name: Notify Slack on alert
+        if: steps.scan.outcome == 'failure' && env.SLACK_WEBHOOK_URL != ''
+        run: |
+          curl -fsS -X POST -H 'Content-Type: application/json' \
+            --data "{\"text\":\"PlumbScout: price alert on $SUPPLIER_URL - see ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}\"}" \
+            "$SLACK_WEBHOOK_URL"
+
+      - name: Fail the run when an alert fired
+        if: steps.scan.outcome == 'failure'
+        run: exit 1

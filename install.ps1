@@ -1,0 +1,150 @@
+# PlumbScout one-line installer for Windows PowerShell.
+#
+#   irm https://raw.githubusercontent.com/stepan4002/plumbscout/main/install.ps1 | iex
+#
+# Installs with pipx when available, then uv, then a private venv under
+# %LOCALAPPDATA%\PlumbScout. No admin rights, no downloaded binary execution.
+# Overrides: -Ref (branch or tag, e.g. v1.1.0), -Source, -Method (auto|pipx|uv|venv),
+# -InstallDir, -BinDir, -NoPathUpdate, -NoShortcut, -DryRun. Matching PLUMBSCOUT_* environment
+# variables work too, which is handy with `irm | iex`.
+[CmdletBinding()]
+param(
+    [string]$Ref = $env:PLUMBSCOUT_REF,
+    [string]$Source = $env:PLUMBSCOUT_SOURCE,
+    [ValidateSet('auto', 'pipx', 'uv', 'venv', '')]
+    [string]$Method = $env:PLUMBSCOUT_METHOD,
+    [string]$InstallDir = $env:PLUMBSCOUT_INSTALL_DIR,
+    [string]$BinDir = $env:PLUMBSCOUT_BIN_DIR,
+    [switch]$NoPathUpdate,
+    [switch]$NoShortcut,
+    [switch]$DryRun
+)
+
+$ErrorActionPreference = 'Stop'
+if ($env:PLUMBSCOUT_INSTALL_DRY_RUN -eq '1') { $DryRun = $true }
+$Repo = if ($env:PLUMBSCOUT_REPO) { $env:PLUMBSCOUT_REPO } else { 'stepan4002/plumbscout' }
+if (-not $Ref) { $Ref = 'main' }
+if (-not $Method) { $Method = 'auto' }
+$AssetUrl = if ($env:PLUMBSCOUT_ARCHIVE_URL) {
+    $env:PLUMBSCOUT_ARCHIVE_URL
+} else {
+    "https://github.com/$Repo/archive/$Ref.tar.gz"
+}
+
+function Invoke-InstallStep {
+    param([string]$FilePath, [string[]]$Arguments)
+    if ($DryRun) {
+        Write-Host "dry-run: $FilePath $($Arguments -join ' ')"
+        return
+    }
+    # Windows PowerShell 5.1 turns native stderr (pip warnings) into terminating
+    # errors under 'Stop' when output is redirected; judge success by exit code.
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        & $FilePath @Arguments
+    } finally {
+        $ErrorActionPreference = $previous
+    }
+    if ($LASTEXITCODE -ne 0) {
+        throw "$FilePath exited with code $LASTEXITCODE"
+    }
+}
+
+if ($Source) {
+    $Spec = $Source
+    Write-Host "Source: $Spec"
+} else {
+    $Spec = "plumbscout @ $AssetUrl"
+    Write-Host "Source: $AssetUrl"
+}
+
+$pipx = Get-Command pipx -ErrorAction SilentlyContinue
+$uv = Get-Command uv -ErrorAction SilentlyContinue
+if ($Method -eq 'pipx' -and -not $pipx) { throw 'Method pipx requested but pipx is not installed' }
+if ($Method -eq 'uv' -and -not $uv) { throw 'Method uv requested but uv is not installed' }
+
+if ($pipx -and ($Method -eq 'auto' -or $Method -eq 'pipx')) {
+    Write-Host 'Installing PlumbScout with pipx...'
+    Invoke-InstallStep -FilePath $pipx.Source -Arguments @('install', '--force', $Spec)
+    Write-Host 'Done. Run: plumbscout gui   (or plumbscout --help)'
+    return
+}
+
+if ($uv -and ($Method -eq 'auto' -or $Method -eq 'uv')) {
+    Write-Host 'Installing PlumbScout with uv tool...'
+    Invoke-InstallStep -FilePath $uv.Source -Arguments @('tool', 'install', '--force', $Spec)
+    Write-Host 'Done. Run: plumbscout gui   (or plumbscout --help)'
+    return
+}
+
+$Python = $env:PLUMBSCOUT_PYTHON
+if (-not $Python) {
+    foreach ($name in @('python', 'py')) {
+        $pythonCmd = Get-Command $name -ErrorAction SilentlyContinue
+        # Skip the Microsoft Store alias stub, which opens the Store instead of running Python.
+        if ($pythonCmd -and $pythonCmd.Source -notlike '*\WindowsApps\*') {
+            $Python = $pythonCmd.Source
+            break
+        }
+    }
+}
+if (-not $Python) {
+    throw 'Python 3.10 or newer is required (https://www.python.org/downloads/)'
+}
+& $Python -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 10) else 1)'
+if ($LASTEXITCODE -ne 0) {
+    throw "Python 3.10 or newer is required; found $(& $Python --version 2>&1)"
+}
+
+$Base = if ($InstallDir) { $InstallDir } else { Join-Path $env:LOCALAPPDATA 'PlumbScout' }
+$Venv = Join-Path $Base 'venv'
+$Bin = if ($BinDir) { $BinDir } else { Join-Path $Base 'bin' }
+$VenvPython = Join-Path $Venv 'Scripts\python.exe'
+$DesktopExe = Join-Path $Venv 'Scripts\plumbscout-desktop.exe'
+
+Write-Host "Installing PlumbScout into $Venv ..."
+Invoke-InstallStep -FilePath $Python -Arguments @('-m', 'venv', $Venv)
+Invoke-InstallStep -FilePath $VenvPython -Arguments @('-m', 'pip', 'install', '--disable-pip-version-check', '--upgrade', $Spec)
+
+if ($DryRun) {
+    Write-Host "dry-run: write $Bin\plumbscout.cmd and $Bin\plumbscout-gui.cmd"
+} else {
+    New-Item -ItemType Directory -Force -Path $Bin | Out-Null
+    Set-Content -Path (Join-Path $Bin 'plumbscout.cmd') -Encoding ASCII -Value @(
+        '@echo off',
+        "`"$VenvPython`" -m plumbscout %*"
+    )
+    Set-Content -Path (Join-Path $Bin 'plumbscout-gui.cmd') -Encoding ASCII -Value @(
+        '@echo off',
+        "start `"`" `"$DesktopExe`" %*"
+    )
+}
+
+if (-not $NoShortcut) {
+    $Programs = [Environment]::GetFolderPath('Programs')
+    $Shortcut = Join-Path $Programs 'PlumbScout.lnk'
+    if ($DryRun) {
+        Write-Host "dry-run: create Start Menu shortcut $Shortcut"
+    } elseif ($Programs -and (Test-Path $DesktopExe)) {
+        $shell = New-Object -ComObject WScript.Shell
+        $lnk = $shell.CreateShortcut($Shortcut)
+        $lnk.TargetPath = $DesktopExe
+        $lnk.WorkingDirectory = $env:USERPROFILE
+        $lnk.Description = 'PlumbScout - supplier catalogue price-change scanner'
+        $lnk.Save()
+        Write-Host "Added Start Menu shortcut: PlumbScout"
+    }
+}
+
+$onPath = ($env:Path -split ';') -contains $Bin
+if (-not $onPath -and -not $NoPathUpdate -and -not $DryRun) {
+    $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+    if ($userPath -notlike "*$Bin*") {
+        $newPath = if ($userPath) { "$userPath;$Bin" } else { $Bin }
+        [Environment]::SetEnvironmentVariable('Path', $newPath, 'User')
+        Write-Host "Added $Bin to your user PATH. Open a new terminal to use it."
+    }
+}
+
+Write-Host 'Done. Run: plumbscout gui   (or plumbscout --help)'

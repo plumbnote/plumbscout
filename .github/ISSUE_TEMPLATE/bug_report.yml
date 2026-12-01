@@ -1,0 +1,42 @@
+name: Bug report
+description: Something in PlumbScout does not work as expected.
+labels: [bug]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happened?
+      description: What did you expect, and what happened instead? Paste any error message.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: How to reproduce
+      description: |
+        Steps, the command you ran, and a small **synthetic** HTML table that triggers it.
+        Please do not paste real supplier price lists, credentials or private URLs.
+      placeholder: |
+        plumbscout scan sample.html --config scout.json
+        <table><tr><td>P-1</td><td>9.99</td></tr></table>
+    validations:
+      required: true
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Where?
+      options:
+        - Desktop app
+        - CLI (scan / watch / history / templates)
+        - Installer (install.ps1 / install.sh)
+        - Windows .exe
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      placeholder: "Windows 11 / macOS 15 / Ubuntu 24.04, Python 3.12, plumbscout --version"
+    validations:
+      required: true

@@ -6,7 +6,10 @@ import sys
 from decimal import Decimal
 from pathlib import Path
 
+from . import __version__
+from .alerts import AlertRules, evaluate_diff_alerts
 from .config import PlumbScoutConfig, ConfigValidationError
+from .diff_service import compute_detailed_diff
 from .extraction import Extractor, ValidationError
 from .retrieval import Retriever, RetrievalError
 from .snapshot import SnapshotHistory, save_snapshot, latest_snapshot, compare_records, build_added_changed_removed_report
@@ -52,6 +55,17 @@ def _cmd_init(args) -> int:
     }
     print(json.dumps(flat, indent=2))
     return 0
+
+
+def _render_default_config() -> str:
+    """Return the `plumbscout init` config JSON as a string."""
+    from contextlib import redirect_stdout
+    from io import StringIO
+
+    buf = StringIO()
+    with redirect_stdout(buf):
+        _cmd_init(None)
+    return buf.getvalue()
 
 
 def _cmd_extract(args) -> int:
@@ -205,10 +219,131 @@ def _cmd_scan(args) -> int:
         report = compare_records(records_for_snapshot, latest.get("records", []))
         print("Change report:", json.dumps(report))
     else:
-        print("No previous snapshot found – this is the first snapshot.")
+        print("No previous snapshot found - this is the first snapshot.")
 
     new_id = save_snapshot(records_for_snapshot, cfg.snapshot)
     print(f"Saved new snapshot with ID {new_id}")
+
+    previous = (latest or {}).get("records") or []
+    detailed = compute_detailed_diff(
+        records_for_snapshot, previous, price_fields=cfg.extraction.price_fields
+    )
+    if args.report:
+        from .scheduler import write_report
+
+        written = write_report(detailed, args.report)
+        print(f"Wrote report to {written}")
+
+    violations = evaluate_diff_alerts(detailed, _alert_rules_from_args(args)) if previous else []
+    for v in violations:
+        print(f"ALERT [{v.severity}] {v.message}", file=sys.stderr)
+    if violations and args.fail_on_alert:
+        return 1
+    return 0
+
+
+def _alert_rules_from_args(args) -> AlertRules:
+    """Build AlertRules from the config's optional "alerts" block plus CLI overrides."""
+    data = {}
+    config_path = getattr(args, "config", None)
+    if config_path:
+        try:
+            raw = json.loads(Path(config_path).read_text(encoding="utf-8"))
+            if isinstance(raw, dict) and isinstance(raw.get("alerts"), dict):
+                data = dict(raw["alerts"])
+        except (OSError, json.JSONDecodeError):
+            data = {}
+    for attr, key in (
+        ("max_rise", "max_price_increase_pct"),
+        ("max_drop", "max_price_decrease_pct"),
+        ("max_removed", "max_removed_count"),
+        ("max_added", "max_added_count"),
+    ):
+        value = getattr(args, attr, None)
+        if value is not None:
+            data[key] = value if value > 0 else None
+    return AlertRules.from_dict(data)
+
+
+def _cmd_watch(args) -> int:
+    """Re-scan a source on an interval, alerting and notifying on changes."""
+    from .scheduler import parse_interval, run_watch, validate_webhook_url
+
+    try:
+        interval = parse_interval(args.every)
+        webhook = validate_webhook_url(args.webhook) if args.webhook else None
+    except ValueError as e:
+        return _fail(f"Error: {e}")
+    if args.max_runs is not None and args.max_runs < 1:
+        return _fail("Error: --max-runs must be >= 1")
+
+    if args.config:
+        cfg = _load_config_from_file(args.config)
+    else:
+        cfg = PlumbScoutConfig.from_dict(dict(DEFAULT_CONFIG))
+    rules = _alert_rules_from_args(args)
+    total_alerts = 0
+
+    def _on_run(run) -> None:
+        nonlocal total_alerts
+        if not run.ok:
+            print(f"[{run.started_at}] run {run.run}: scan failed: {run.error}", file=sys.stderr, flush=True)
+            return
+        counts = run.diff.get("counts", {})
+        print(
+            f"[{run.started_at}] run {run.run}: added={counts.get('added', 0)} "
+            f"changed={counts.get('changed', 0)} removed={counts.get('removed', 0)} "
+            f"alerts={len(run.alerts)}" + (" (webhook sent)" if run.notified else ""),
+            flush=True,
+        )
+        for v in run.alerts:
+            print(f"  ALERT [{v.severity}] {v.message}", flush=True)
+        if run.error:
+            print(f"  warning: {run.error}", file=sys.stderr, flush=True)
+        total_alerts += len(run.alerts)
+
+    runs_label = f"{args.max_runs} run(s)" if args.max_runs else "until Ctrl+C"
+    print(f"Watching {args.source} every {args.every} ({runs_label}).", flush=True)
+    try:
+        run_watch(
+            args.source,
+            cfg,
+            rules,
+            interval=interval,
+            max_runs=args.max_runs,
+            on_run=_on_run,
+            stop_on_alert=args.fail_on_alert,
+            offline=args.offline,
+            refresh=args.refresh,
+            report_path=args.report,
+            webhook_url=webhook,
+            notify_on=args.notify_on,
+        )
+    except KeyboardInterrupt:
+        print("Stopped.", flush=True)
+    return 1 if (args.fail_on_alert and total_alerts) else 0
+
+
+def _cmd_templates(args) -> int:
+    """List built-in catalogue templates or print one as a ready-to-use config."""
+    from .templates import get_template, list_templates
+
+    if args.template_id:
+        tmpl = get_template(args.template_id)
+        if tmpl is None:
+            return _fail(f"Unknown template: {args.template_id}")
+        flat = json.loads(_render_default_config())
+        flat.update({
+            "schema": dict(tmpl.schema),
+            "required_fields": sorted(tmpl.required_fields),
+            "price_fields": sorted(tmpl.price_fields),
+            "unique_key_fields": sorted(tmpl.unique_key_fields),
+            "column_indexes": dict(tmpl.column_indexes),
+        })
+        print(json.dumps(flat, indent=2))
+        return 0
+    for tmpl in list_templates():
+        print(f"{tmpl.id:<18} {tmpl.category:<14} {tmpl.name} - {tmpl.description}")
     return 0
 
 
@@ -216,6 +351,15 @@ def _cmd_gui(args) -> int:
     """Launch the native PySide6 Qt 6 desktop application."""
     from .gui import main as gui_main
     return gui_main()
+
+
+def _add_alert_args(parser, stop_text: str = "Exit with status 1 when an alert rule fires") -> None:
+    parser.add_argument("--report", type=Path, help="Write the diff report (.json, .csv, .md or .html)")
+    parser.add_argument("--max-rise", type=float, help="Alert when a price rises by >= this %% (0 disables)")
+    parser.add_argument("--max-drop", type=float, help="Alert when a price drops by >= this %% (0 disables)")
+    parser.add_argument("--max-removed", type=int, help="Alert when >= N rows disappear (0 disables)")
+    parser.add_argument("--max-added", type=int, help="Alert when >= N rows appear (0 disables)")
+    parser.add_argument("--fail-on-alert", action="store_true", help=stop_text)
 
 
 def _load_config_from_file(path: Path) -> PlumbScoutConfig:
@@ -229,7 +373,11 @@ def _load_config_from_file(path: Path) -> PlumbScoutConfig:
 
 
 def main(argv=None) -> int:
-    parser = argparse.ArgumentParser(prog="plumbscout")
+    parser = argparse.ArgumentParser(
+        prog="plumbscout",
+        description="Extract supplier catalogue tables, snapshot them, and catch price changes.",
+    )
+    parser.add_argument("--version", action="version", version=f"plumbscout {__version__}")
     subparsers = parser.add_subparsers(dest="command")
 
     init_parser = subparsers.add_parser("init", help="Initialize configuration defaults")
@@ -259,7 +407,31 @@ def main(argv=None) -> int:
     scan_parser.add_argument("--config", type=Path, help="Path to configuration JSON file")
     scan_parser.add_argument("--offline", action="store_true", help="Use only cached content")
     scan_parser.add_argument("--refresh", action="store_true", help="Bypass cache and fetch fresh content")
+    _add_alert_args(scan_parser)
     scan_parser.set_defaults(func=_cmd_scan)
+
+    watch_parser = subparsers.add_parser(
+        "watch", help="Re-scan a source on a schedule and alert/notify on price changes"
+    )
+    watch_parser.add_argument("source", help="Path to HTML file or allowlisted URL")
+    watch_parser.add_argument("--config", type=Path, help="Path to configuration JSON file")
+    watch_parser.add_argument("--every", default="1h", help="Interval: 30s, 15m, 6h, 1d (default: 1h)")
+    watch_parser.add_argument("--max-runs", type=int, default=None, help="Stop after N scans (default: run forever)")
+    watch_parser.add_argument("--offline", action="store_true", help="Use only cached content")
+    watch_parser.add_argument("--refresh", action="store_true", help="Bypass cache on every run")
+    watch_parser.add_argument("--webhook", help="https:// webhook URL (Slack, Discord, or any JSON receiver)")
+    watch_parser.add_argument(
+        "--notify-on", choices=["alerts", "changes", "always"], default="alerts",
+        help="When to call the webhook (default: alerts)",
+    )
+    _add_alert_args(watch_parser, stop_text="Stop watching and exit 1 when an alert fires")
+    watch_parser.set_defaults(func=_cmd_watch)
+
+    templates_parser = subparsers.add_parser(
+        "templates", help="List built-in catalogue templates or print one as a config"
+    )
+    templates_parser.add_argument("template_id", nargs="?", help="Template id to print as config JSON")
+    templates_parser.set_defaults(func=_cmd_templates)
 
     gui_parser = subparsers.add_parser("gui", help="Launch the PlumbScout native Qt 6 desktop app")
     gui_parser.set_defaults(func=_cmd_gui)

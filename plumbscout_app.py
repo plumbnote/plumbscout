@@ -1,4 +1,4 @@
-"""Top-level PyInstaller entrypoint for the PlumbScout 1.0.0 desktop application."""
+"""Top-level PyInstaller entrypoint for the PlumbScout desktop application."""
 
 from plumbscout.gui import main
 

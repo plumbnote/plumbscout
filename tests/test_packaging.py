@@ -163,6 +163,11 @@ def test_release_docs_and_packaging_are_privacy_scrubbed():
         REPO_ROOT / "build.ps1",
         REPO_ROOT / "pyproject.toml",
         REPO_ROOT / "LICENSE",
+        REPO_ROOT / "CONTRIBUTING.md",
+        REPO_ROOT / "SECURITY.md",
+        REPO_ROOT / "install.ps1",
+        REPO_ROOT / "install.sh",
+        REPO_ROOT / "examples" / "github-actions-price-watch.yml",
     ]
     for path in files_to_check:
         assert path.is_file(), f"Missing release file: {path.name}"

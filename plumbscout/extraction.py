@@ -20,7 +20,9 @@ class TableHTMLParser(HTMLParser):
     """Minimal parser that extracts rows and cells from an HTML <table>.
 
     Handles tbody/thead/tfoot, void tags, and nested text content inside cells.
-    Returns a list of rows, each row a list of cell text strings.
+    Header rows (inside ``<thead>`` or made only of ``<th>`` cells) are skipped,
+    so real-world tables with column titles extract cleanly. Returns a list of
+    rows, each row a list of cell text strings.
     """
 
     def __init__(self):
@@ -29,6 +31,8 @@ class TableHTMLParser(HTMLParser):
         self._in_tbody = False
         self._in_tr = False
         self._in_cell = False
+        self._in_thead = False
+        self._row_has_td = False
         self._current_row: List[str] = []
         self._current_cell: List[str] = []
         self._rows: List[List[str]] = []
@@ -43,13 +47,16 @@ class TableHTMLParser(HTMLParser):
         elif tag == "tbody" and self._in_table:
             self._in_tbody = True
         elif tag == "thead" and self._in_table:
-            pass  # treated as body for simplicity
+            self._in_thead = True
         elif tag == "tfoot" and self._in_table:
             pass
         elif tag == "tr" and self._in_table:
             self._in_tr = True
+            self._row_has_td = False
             self._current_row = []
         elif tag in ("td", "th") and self._in_tr:
+            if tag == "td":
+                self._row_has_td = True
             self._in_cell = True
             self._current_cell = []
 
@@ -59,9 +66,12 @@ class TableHTMLParser(HTMLParser):
             self._in_table = False
         elif tag == "tbody":
             self._in_tbody = False
+        elif tag == "thead":
+            self._in_thead = False
         elif tag == "tr" and self._in_tr:
             self._in_tr = False
-            if self._current_row:
+            is_header = self._in_thead or not self._row_has_td
+            if self._current_row and not is_header:
                 self._rows.append(self._current_row)
         elif tag in ("td", "th") and self._in_cell:
             self._in_cell = False

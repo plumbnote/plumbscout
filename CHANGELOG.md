@@ -5,6 +5,62 @@ All notable changes to PlumbScout are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Planned
+
+- Per-table selector for pages with several `<table>` elements.
+- PyPI release (`pipx install plumbscout`).
+- Signed Windows installer and macOS app bundle.
+
+## [1.1.0] - 2026-11-30
+
+### Added
+
+- **Scheduled scans**: `plumbscout watch SOURCE --every 6h` re-scans on an interval (`30s`, `15m`,
+  `6h`, `1d`; 10-second minimum), with `--max-runs`, `--report`, and `--fail-on-alert`.
+- **Webhook notifications**: `--webhook` posts a Slack-, Discord- and generic-JSON-compatible
+  payload. `--notify-on alerts|changes|always`. Only `https://` URLs are accepted (`http://` only
+  for localhost).
+- **Diff alert rules**: thresholds for price rise %, price drop %, removed rows and added rows.
+  Rules are evaluated live in the Price Diff panel (persisted in QSettings), in the CLI through
+  `--max-rise/--max-drop/--max-removed/--max-added`, and through an `"alerts"` block in the config.
+- **CI/cron exit codes**: `plumbscout scan --fail-on-alert` exits `1` when a rule fires.
+  `--report` writes JSON, CSV, Markdown or HTML.
+- **Desktop auto-scan**: an "Auto-scan every N min" timer in the Scanner, with a system-tray
+  notification when a scheduled scan trips an alert. Also available as a Command Palette entry.
+- **Selector Template Gallery**: five built-in layouts (SKU & price, named catalogue,
+  multi-currency, tiered wholesale, hardware BOM) with live preview.
+  `plumbscout templates [ID]` prints one as a ready config.
+- **Schema Mapper undo/redo**: `Ctrl+Z` / `Ctrl+Y`, an Edit menu, and toolbar buttons covering
+  field edits and template applies.
+- **One-line installers**: `install.ps1` (Windows) and `install.sh` (macOS/Linux) prefer pipx,
+  then uv, then a private venv. No admin or sudo needed. Adds a Start Menu shortcut on Windows.
+- `plumbscout --version`.
+- `scripts/capture_screenshots.py` renders README screenshots offscreen with demo data.
+- A GitHub Actions price-watch recipe in `examples/github-actions-price-watch.yml`.
+- From Milestone B: live PlumbCenter provider and theme watcher, `Ctrl+K` command palette,
+  window and splitter layout persistence, Markdown and HTML diff export, and a Windows release
+  workflow.
+
+### Fixed
+
+- Tables with header rows (`<thead>` or all-`<th>` rows) no longer fail extraction with
+  `Expected decimal, got 'Price'`. Header rows are skipped.
+- The Snapshot History records pane no longer keeps showing the previous snapshot after
+  Refresh when row 0 was already selected.
+- The "Allowlist & Cache Scanner", "Snapshot History & Export" and "Scan & Save Snapshot" labels
+  lost their `&` (Qt read it as a mnemonic marker).
+- The installer no longer aborts on harmless pip warnings under Windows PowerShell 5.1.
+
+### Changed
+
+- The runtime dependency is now `PySide6-Essentials` (QtCore, QtGui, QtWidgets only), a much
+  smaller install. A full `PySide6` install still satisfies it.
+- Package metadata now uses an SPDX license expression (`setuptools>=77`) and includes keywords,
+  classifiers and project URLs.
+- CI tests Python 3.10–3.13 on Linux, Windows and macOS and verifies both installers.
+
 ## [1.0.0] - 2026-11-26
 
 ### Added
@@ -34,5 +90,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CLI commands: `init`, `extract`, `compare`, `history`, `cache`, and `scan`.
 - Automated pytest suite and MIT License.
 
+[Unreleased]: https://github.com/stepan4002/plumbscout/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/stepan4002/plumbscout/releases/tag/v1.1.0
 [1.0.0]: https://github.com/stepan4002/plumbscout/releases/tag/v1.0.0
 [0.1.0]: https://github.com/stepan4002/plumbscout/releases/tag/v0.1.0
