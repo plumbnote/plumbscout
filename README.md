@@ -213,6 +213,20 @@ Alert flags on `scan` and `watch`: `--max-rise PCT`, `--max-drop PCT`, `--max-re
 - Prices are parsed as `Decimal`, so there are no floating-point surprises in deltas.
 </details>
 
+### Environment variables
+
+PlumbScout needs no API keys or secrets. Everything lives in the JSON config above. These
+optional variables change its behaviour:
+
+| Variable | Used by | Purpose |
+|---|---|---|
+| `QT_QPA_PLATFORM=offscreen` | desktop app, tests | Run Qt without a display (CI, servers) |
+| `PLUMBNOTE_HOME` | desktop app | Folder holding shared PlumbCenter `providers.json` / `settings.json` (default `~/.plumbnote`) |
+| `PLUMBSCOUT_REF`, `PLUMBSCOUT_METHOD`, `PLUMBSCOUT_INSTALL_DIR`, `PLUMBSCOUT_BIN_DIR`, `PLUMBSCOUT_INSTALL_DRY_RUN` | installers | Pin a tag, force `pipx`/`uv`/`venv`, choose folders, dry-run |
+
+Keep webhook URLs out of committed files: they are secrets. Pass them from your CI's secret
+store, as the [GitHub Actions recipe](examples/github-actions-price-watch.yml) does.
+
 ## Security & privacy
 
 - Runs entirely on your machine. No telemetry, no account, no cloud.
@@ -246,6 +260,17 @@ or point PlumbScout at the supplier's export page. A per-table selector is on th
 ## Contributing
 
 Issues and PRs are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md).
+
+```text
+plumbscout/            core library + CLI (Qt-free: extraction, retrieval, snapshots, diffs, alerts, scheduler)
+plumbscout/ui/         desktop app panels (Schema Mapper, Scanner, Diff, History, template gallery)
+tests/                 pytest suite, including offscreen GUI tests
+example/               sample catalogue page and config used by the app's "Load Demo"
+examples/              recipes, e.g. a scheduled GitHub Actions price watch
+demo/                  scripted end-to-end demo (python demo/run.py)
+install.ps1, install.sh   one-line installers
+build.ps1, scripts/    Windows .exe build, smoke test, screenshot capture
+```
 
 ```sh
 pip install -e ".[dev]"
