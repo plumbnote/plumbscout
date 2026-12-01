@@ -13,7 +13,6 @@ import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtWidgets import QApplication
 
 from plumbscout.config import PlumbScoutConfig
 from plumbscout.gui import create_application, create_main_window

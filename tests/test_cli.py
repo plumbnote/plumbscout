@@ -5,7 +5,6 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEMO_HTML = "<table><tr><td>P-14</td><td>24.00</td></tr><tr><td>P-20</td><td>32.50</td></tr></table>"

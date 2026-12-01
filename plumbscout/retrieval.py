@@ -12,6 +12,7 @@ from urllib.request import Request, build_opener, HTTPRedirectHandler
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse
 
+from . import __version__
 from .config import RetrievalConfig
 
 
@@ -136,10 +137,9 @@ class Retriever:
 
         # Actual request
         self._pace_before_request()  # pacing and time recording
-        req = Request(url, headers={"User-Agent": "PlumbScout/0.1"})
+        req = Request(url, headers={"User-Agent": f"PlumbScout/{__version__}"})
         try:
             with self._opener.open(req, timeout=30) as response:
-                final_url = response.geturl()
                 # Content type and charset
                 content_type = response.headers.get("Content-Type", "")
                 charset = "utf-8"

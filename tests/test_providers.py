@@ -14,7 +14,6 @@ from plumbscout.providers import (
     get_provider,
     list_providers,
     load_providers,
-    sync_provider_summary,
 )
 
 

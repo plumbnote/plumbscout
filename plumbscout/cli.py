@@ -12,7 +12,7 @@ from .config import PlumbScoutConfig, ConfigValidationError
 from .diff_service import compute_detailed_diff
 from .extraction import Extractor, ValidationError
 from .retrieval import Retriever, RetrievalError
-from .snapshot import SnapshotHistory, save_snapshot, latest_snapshot, compare_records, build_added_changed_removed_report
+from .snapshot import SnapshotHistory, save_snapshot, latest_snapshot, compare_records
 
 
 DEFAULT_CONFIG = {
@@ -213,7 +213,6 @@ def _cmd_scan(args) -> int:
                      for k, v in rec.items() if not k.startswith("_")},
         })
 
-    history = SnapshotHistory(cfg.snapshot)
     latest = latest_snapshot(cfg.snapshot)
     if latest and latest.get("records"):
         report = compare_records(records_for_snapshot, latest.get("records", []))

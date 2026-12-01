@@ -37,15 +37,22 @@ env/
 .history/
 *.tmp.json
 
+# Secrets / local environment
+.env
+.env.*
+
 # IDE
 .vscode/
 .idea/
+*.code-workspace
 *.swp
 *.swo
+*~
 
 # OS
 .DS_Store
 Thumbs.db
+desktop.ini
 
 # PyInstaller
 *.spec

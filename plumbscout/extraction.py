@@ -5,7 +5,6 @@ import math
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from html.parser import HTMLParser
-from pathlib import Path
 from typing import Any, Dict, List, Optional, Set
 
 from .config import ExtractionConfig, ConfigValidationError
