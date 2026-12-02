@@ -280,6 +280,11 @@ python scripts/capture_screenshots.py        # regenerate README screenshots
 
 If PlumbScout saved you from a surprise price hike, a ⭐ helps other buyers find it.
 
+## More from Plumbnote
+
+- **[PlumbCheck](https://github.com/stepan4002/plumbcheck)**: unit tests for what your AI agent *does*: tool calls, approvals and prompt injection, replayed from fixtures in CI.
+- All projects: [github.com/stepan4002](https://github.com/stepan4002) · [plumbnote.com](https://plumbnote.com)
+
 ## License
 
 [MIT](LICENSE). Built by [Plumbnote](https://plumbnote.com). Part of the Plumbnote open-source
