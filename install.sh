@@ -1,7 +1,7 @@
 #!/bin/sh
 # PlumbScout one-line installer for macOS and Linux.
 #
-#   curl -fsSL https://raw.githubusercontent.com/stepan4002/plumbscout/main/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/plumbnote/plumbscout/main/install.sh | sh
 #
 # Installs PlumbScout with pipx when available, then uv, then a private venv.
 # It never uses sudo, never edits your shell startup files, and never executes
@@ -11,7 +11,7 @@
 # (auto|pipx|uv|venv). PLUMBSCOUT_INSTALL_DRY_RUN=1 prints the plan only.
 set -eu
 
-REPO="${PLUMBSCOUT_REPO:-stepan4002/plumbscout}"
+REPO="${PLUMBSCOUT_REPO:-plumbnote/plumbscout}"
 REF="${PLUMBSCOUT_REF:-main}"
 ASSET_URL="${PLUMBSCOUT_ARCHIVE_URL:-https://github.com/${REPO}/archive/${REF}.tar.gz}"
 SOURCE="${PLUMBSCOUT_SOURCE:-}"

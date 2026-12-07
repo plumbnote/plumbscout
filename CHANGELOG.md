@@ -5,9 +5,50 @@ All notable changes to PlumbScout are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.2.0] - Unreleased
+
+Prepared, not yet tagged or published.
+
+### Added
+
+- `plumbscout demo`: an offline end-to-end demo on two bundled sample supplier catalogues. It runs
+  the real engine (extraction, snapshots, diff, alerts, reports) and shows a broken page being
+  rejected. Replaces the old `demo/run.py`, which did not use the engine.
+- `plumbscout diff OLD NEW`: compare two catalogue pages directly without snapshot history.
+- A readable text summary of every change on `scan` and `diff`, and a `.txt` report format.
+- Price cells with a currency symbol or code and either decimal convention (`€24.00`,
+  `24,00 EUR`, `USD 1,299.50`). The currency is stored as `<field>_currency`.
+- Alerts for a currency change and for a price that disappears. Removal alerts name the products.
+- Optional price fields may be empty; section-heading rows (single `colspan` cell) are skipped
+  with a warning; exact duplicate rows are collapsed with a warning.
+- Config keys `timeout`, `max_response_bytes` and `allow_private_hosts`.
+
+### Changed
+
+- **A scan that loses more than half of the known products is rejected** as a broken extraction
+  and nothing is saved. Pass `--allow-mass-removal` (desktop app: *Accept mass removal*) when the
+  removal is real. Previously a redesigned page was saved as "everything removed, everything added".
+- **Hosts resolving to loopback, private or link-local addresses are refused** even when
+  allowlisted. Set `"allow_private_hosts": true` to scan a server on your own network.
+- `watch` and the desktop auto-scan always fetch the live page. They used to re-read the disk
+  cache on every run unless `--refresh` was given, so a watched URL never showed a change.
+- A one-off `scan` served from the cache now says so.
+- Desktop diff table: a changed row shows only the fields that changed, with signed deltas
+  (`+3.10`, `+14.22%`), so the price columns no longer scroll off screen.
+- Alert rules are not evaluated on the first scan of a `watch` (there is nothing to compare with).
+- Project links moved from `stepan4002` to the `plumbnote` GitHub organisation.
 
 ### Fixed
+
+- Round prices were stored and shown in scientific notation (`20.00` became `2E+1`). They are now
+  plain (`20`); old snapshots are read correctly and do not show up as changes.
+- Percent change was rounded through a binary float. It is now exact `Decimal`, rounded half-up.
+- No percentage is calculated between prices in different currencies.
+- A read timeout, connection reset or unknown charset from the server crashed with a traceback
+  instead of a clear "failed to fetch" error.
+- Webhooks followed redirects and could be pointed at private addresses.
+- Catalogue URLs were logged and sent to the webhook with their credentials and query string.
+- Local HTML files with a UTF-8 byte-order mark are read correctly.
 
 - "Latest snapshot" could pick an older snapshot when two scans were saved in the same clock tick
   (Windows) or when a committed `.history/` was checked out fresh (GitHub Actions recipe), so a
@@ -100,5 +141,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CLI commands: `init`, `extract`, `compare`, `history`, `cache`, and `scan`.
 - Automated pytest suite and MIT License.
 
-[Unreleased]: https://github.com/stepan4002/plumbscout/compare/v1.1.0...HEAD
-[1.1.0]: https://github.com/stepan4002/plumbscout/releases/tag/v1.1.0
+[1.2.0]: https://github.com/plumbnote/plumbscout/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/plumbnote/plumbscout/releases/tag/v1.1.0
