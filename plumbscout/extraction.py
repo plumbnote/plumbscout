@@ -2,6 +2,7 @@
 
 import json
 import math
+import re
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from html.parser import HTMLParser
@@ -93,6 +94,62 @@ def parse_html_table(html: str) -> List[List[str]]:
 
 
 # ---------------------------------------------------------------------------
+# Price parsing
+# ---------------------------------------------------------------------------
+
+_CURRENCY_SYMBOLS = {"€": "EUR", "$": "USD", "£": "GBP", "¥": "JPY", "₹": "INR", "₽": "RUB", "₺": "TRY", "₩": "KRW"}
+_PRICE_RE = re.compile(r"^(?P<pre>[^\d+\-.,]*)(?P<num>[+\-]?[\d.,' \u00a0\u202f]*\d)(?P<post>[^\d]*)$")
+
+
+def parse_price(text: str) -> "tuple[Decimal, Optional[str]]":
+    """Parse a catalogue price cell into ``(amount, currency)``.
+
+    Accepts a currency symbol or 3-letter code before or after the number
+    (``€24.00``, ``24,00 EUR``, ``USD 1,299.50``) and both decimal conventions.
+    When ``,`` and ``.`` both appear the last one is the decimal separator. A
+    lone separator followed by exactly three digits is a thousands separator
+    (``1,299`` is 1299); otherwise it is the decimal separator (``12,5`` is 12.5).
+    Raises ``ValueError`` when the cell is not a single unambiguous number.
+    """
+    match = _PRICE_RE.match(text.strip())
+    if not match:
+        raise ValueError(f"not a price: {text!r}")
+    number = re.sub(r"[' \u00a0\u202f]", "", match.group("num"))
+    last_comma, last_dot = number.rfind(","), number.rfind(".")
+    if last_comma >= 0 and last_dot >= 0:
+        decimal_sep = "," if last_comma > last_dot else "."
+    elif last_comma >= 0 or last_dot >= 0:
+        sep = "," if last_comma >= 0 else "."
+        tail = number[number.rfind(sep) + 1:]
+        # "1.299.000" / "1,299" are grouped thousands; a plain "24.000" stays a decimal.
+        grouped = number.count(sep) > 1 or (sep == "," and len(tail) == 3)
+        decimal_sep = "" if grouped else sep
+    else:
+        decimal_sep = ""
+    if decimal_sep:
+        whole, _, frac = number.rpartition(decimal_sep)
+        number = whole.replace(",", "").replace(".", "") + "." + frac
+    else:
+        number = number.replace(",", "").replace(".", "")
+    try:
+        amount = Decimal(number)
+    except InvalidOperation:
+        raise ValueError(f"not a price: {text!r}") from None
+
+    label = (match.group("pre") + " " + match.group("post")).strip()
+    currency: Optional[str] = None
+    if label:
+        code = label.upper().rstrip(".")
+        if label in _CURRENCY_SYMBOLS:
+            currency = _CURRENCY_SYMBOLS[label]
+        elif re.fullmatch(r"[A-Z]{3}", code):
+            currency = code
+        else:
+            raise ValueError(f"not a price: {text!r}")
+    return amount, currency
+
+
+# ---------------------------------------------------------------------------
 # Validation errors
 # ---------------------------------------------------------------------------
 
@@ -121,6 +178,7 @@ class Extractor:
 
     def __init__(self, config: ExtractionConfig) -> None:
         self.config = config
+        self.warnings: List[str] = []
         self._validate_config()
 
     # ------------------------------------------------------------------
@@ -152,18 +210,25 @@ class Extractor:
     def extract_table(self, html: str) -> List[Dict[str, Any]]:
         """Extract records from an HTML table string.
 
-        Returns a list of dicts keyed by schema field names.
-        Raises ValidationError on validation failures.
+        Returns a list of dicts keyed by schema field names. Raises
+        ValidationError when the page cannot be trusted as a catalogue; an
+        extraction never returns an empty list. Non-fatal findings (skipped
+        section rows, collapsed duplicate rows) are collected in ``self.warnings``.
         """
+        self.warnings: List[str] = []
         rows = parse_html_table(html)
         if not rows:
             raise ValidationError("table", "", "No table rows found in HTML")
 
         field_names = list(self.config.schema.keys())
         records: List[Dict[str, Any]] = []
-        seen_keys: Set[str] = set()
+        seen: Dict[str, Dict[str, Any]] = {}
 
-        for row_cells in rows:
+        for row_no, row_cells in enumerate(rows, start=1):
+            # A single-cell row in a multi-column catalogue is a section heading (colspan), not a product.
+            if len(row_cells) == 1 and len(field_names) > 1:
+                self.warnings.append(f"Row {row_no} skipped: section heading '{row_cells[0][:60]}'")
+                continue
             record: Dict[str, Any] = {}
             for field_idx, field_name in enumerate(field_names):
                 # Determine the column index for this field (column_indexes override or positional)
@@ -172,12 +237,21 @@ class Extractor:
                     raise ValidationError(
                         field_name,
                         f"Row has insufficient cells ({len(row_cells)})",
-                        f"Missing cell at index {idx} for field '{field_name}'",
+                        f"Row {row_no}: missing cell at index {idx} for field '{field_name}' "
+                        f"(the row has {len(row_cells)} cells; has the catalogue layout changed?)",
                     )
                 cell_text = row_cells[idx]
                 field_type = self.config.schema[field_name]
 
-                value = self._validate_field(field_name, field_type, cell_text)
+                try:
+                    value = self._validate_field(field_name, field_type, cell_text)
+                except ValidationError as exc:
+                    exc.message = f"Row {row_no}: {exc.message}"
+                    raise
+                if isinstance(value, tuple):  # price with a currency symbol or code
+                    value, currency = value
+                    if currency and f"{field_name}_currency" not in self.config.schema:
+                        record[f"{field_name}_currency"] = currency
                 record[field_name] = value
 
             # Required fields presence
@@ -185,7 +259,7 @@ class Extractor:
                 val = record.get(req)
                 if val is None or val == "":
                     raise ValidationError(req, str(record.get(req, "")),
-                                          f"Required field '{req}' is missing or empty")
+                                          f"Row {row_no}: required field '{req}' is missing or empty")
 
             # Unique key generation – JSON list for composite, plain value for single
             key_parts: List[str] = []
@@ -196,23 +270,29 @@ class Extractor:
                 part = str(value).strip()
                 if not part:
                     raise ValidationError(field, str(value),
-                                          f"Unique key field '{field}' is empty")
+                                          f"Row {row_no}: unique key field '{field}' is empty")
                 key_parts.append(part)
             if len(key_parts) == 1:
                 unique_key = key_parts[0]  # Single field: plain value
             else:
                 unique_key = json.dumps(key_parts)  # Composite: JSON list, not pipe join
-            if not unique_key:
-                raise ValidationError("unique_key", "",
-                                      "Composite unique key evaluates to empty string")
-            if unique_key in seen_keys:
-                raise ValidationError("unique_key", unique_key,
-                                      f"Duplicate unique key: '{unique_key}'")
-            seen_keys.add(unique_key)
+            if unique_key in seen:
+                if seen[unique_key] == record:
+                    self.warnings.append(f"Row {row_no} skipped: exact duplicate of '{unique_key}'")
+                    continue
+                # Two different rows for one key: picking either would report a change that never happened.
+                raise ValidationError(
+                    "unique_key", unique_key,
+                    f"Row {row_no}: duplicate unique key '{unique_key}' with different values. "
+                    f"Add another column to unique_key_fields so every product is identified uniquely.",
+                )
+            seen[unique_key] = dict(record)
 
             record["_unique_key"] = unique_key
             records.append(record)
 
+        if not records:
+            raise ValidationError("table", "", "No product rows found in HTML table")
         return records
 
     # ------------------------------------------------------------------
@@ -229,6 +309,9 @@ class Extractor:
         # String type
         if field_type == "str":
             return value.strip()
+        # An empty numeric cell is a missing value, not a malformed one ("required" is checked by the caller).
+        if not value.strip():
+            return None
         # Integer type
         if field_type == "int":
             try:
@@ -256,9 +339,13 @@ class Extractor:
             return fv
         # Decimal type
         if field_type == "decimal":
+            currency: Optional[str] = None
             try:
-                dec = Decimal(value)
-            except InvalidOperation:
+                if is_price:
+                    dec, currency = parse_price(value)
+                else:
+                    dec = Decimal(value.strip())
+            except (InvalidOperation, ValueError):
                 raise ValidationError(field_name, value,
                                       f"Expected decimal, got '{value}'")
             if not dec.is_finite():
@@ -267,7 +354,7 @@ class Extractor:
             if is_price and dec < 0:
                 raise ValidationError(field_name, value,
                                       f"Value for '{field_name}' must be non-negative")
-            return dec
+            return (dec, currency) if is_price else dec
         raise ValidationError(field_name, value, f"Unknown type: {field_type}")
 
 

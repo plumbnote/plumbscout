@@ -388,3 +388,45 @@ def test_r2_closing_window_during_active_scan_exits_cleanly(qapp, tmp_path: Path
     qapp.processEvents()
 
 
+
+
+def test_gui_rejects_redesigned_page_until_mass_removal_is_accepted(window: PlumbScoutMainWindow, tmp_path: Path):
+    html_file = tmp_path / "catalogue.html"
+    html_file.write_text(DEMO_HTML_V1, encoding="utf-8")
+    panel = window.scanner_panel
+    panel.set_source(str(html_file))
+    assert panel.trigger_scan(save=True) is not None
+
+    # Same page after a redesign: product names where the SKUs used to be.
+    html_file.write_text("<table><tr><td>Valve</td><td>26.00</td></tr><tr><td>Pipe</td><td>32.50</td></tr></table>", encoding="utf-8")
+    assert panel.trigger_scan(save=True) is None
+    assert "Scan failed: 2 of 2 known products are missing" in panel.log.toPlainText()
+    window.history_panel.refresh_history()
+    assert window.history_panel.snapshots_table.rowCount() == 1
+
+    panel.chk_allow_mass_removal.setChecked(True)
+    accepted = panel.trigger_scan(save=True)
+    assert accepted["diff"]["counts"]["removed"] == 2
+    assert panel.chk_allow_mass_removal.isChecked() is False, "the override is for one scan only"
+
+
+def test_diff_table_shows_only_what_changed_with_signed_deltas(window: PlumbScoutMainWindow):
+    row = window.diff_panel._normalize_row({
+        "status": "changed",
+        "unique_key": "PIPE-15",
+        "changed_fields": ["price"],
+        "previous_data": {"sku": "PIPE-15", "name": "Copper Pipe", "price": "21.8"},
+        "current_data": {"sku": "PIPE-15", "name": "Copper Pipe", "price": "24.9"},
+        "price_deltas": {"price": {"delta": "3.1", "percent": 14.22}},
+    })
+    assert (row["previous"], row["current"]) == ("price: 21.8", "price: 24.9")
+    assert (row["price_delta"], row["pct_change"]) == ("+3.10", "+14.22%")
+    assert "Copper Pipe" in row["search"], "unchanged fields stay searchable"
+
+
+def test_gui_keeps_retrieval_limits_from_a_loaded_config(window: PlumbScoutMainWindow, tmp_path: Path):
+    path = tmp_path / "lan.json"
+    path.write_text(json.dumps({"allow_private_hosts": True, "timeout": 7, "allowlist": ["10.0.0.5"]}), encoding="utf-8")
+    window.load_config_file(path)
+    assert window._build_merged_config().retrieval.limits()["allow_private_hosts"] is True
+    assert window._build_merged_config().retrieval.timeout == 7

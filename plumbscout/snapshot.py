@@ -4,6 +4,7 @@ import csv
 import io
 import json
 import os
+import re
 import tempfile
 import uuid
 from datetime import datetime, timedelta
@@ -14,13 +15,24 @@ from typing import Any, Dict, List, Optional
 from .config import SnapshotConfig
 
 
+_LEGACY_SCI_RE = re.compile(r"^-?\d(\.\d+)?E\+\d+$")
+
+
+def decimal_str(value: Decimal) -> str:
+    """Canonical plain-notation text: Decimal('20.00') -> '20' (never '2E+1')."""
+    return format(value.normalize(), "f")
+
+
 def _canonical(obj):
     """Convert an object to a JSON‑serialisable canonical form.
 
     Decimals are normalised so that Decimal('10.0') and Decimal('10.00') compare equal.
     """
     if isinstance(obj, Decimal):
-        return str(obj.normalize())
+        return decimal_str(obj)
+    # Snapshots written before 1.2.0 stored round prices in scientific notation ("2E+1").
+    if isinstance(obj, str) and _LEGACY_SCI_RE.match(obj):
+        return decimal_str(Decimal(obj))
     if isinstance(obj, dict):
         return {k: _canonical(v) for k, v in sorted(obj.items())}
     if isinstance(obj, list):

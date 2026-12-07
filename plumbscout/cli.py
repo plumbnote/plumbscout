@@ -9,10 +9,17 @@ from pathlib import Path
 from . import __version__
 from .alerts import AlertRules, evaluate_diff_alerts
 from .config import PlumbScoutConfig, ConfigValidationError, read_config_json
-from .diff_service import compute_detailed_diff
+from .diff_service import (
+    compute_detailed_diff,
+    export_diff_text,
+    extract_for_snapshot,
+    read_source,
+    run_scan_workflow,
+)
 from .extraction import Extractor, ValidationError
-from .retrieval import Retriever, RetrievalError
-from .snapshot import SnapshotHistory, save_snapshot, latest_snapshot, compare_records
+from .retrieval import Retriever, RetrievalError, redact_url
+from .scheduler import write_report
+from .snapshot import SnapshotHistory, compare_records, decimal_str
 
 
 DEFAULT_CONFIG = {
@@ -87,7 +94,7 @@ def _cmd_extract(args) -> int:
                 if k.startswith('_'):
                     continue
                 if isinstance(v, Decimal):
-                    v = str(v.normalize())
+                    v = decimal_str(v)
                 public[k] = v
             public_records.append(public)
         print(json.dumps(public_records, indent=2))
@@ -126,7 +133,7 @@ def _cmd_compare(args) -> int:
             for rec in prev_list:
                 previous_records.append({
                     "unique_key": rec.get("unique_key", ""),
-                    "data": {k: (str(v.normalize()) if isinstance(v, Decimal) else v)
+                    "data": {k: (decimal_str(v) if isinstance(v, Decimal) else v)
                              for k, v in rec.get("data", {}).items()
                              if not k.startswith("_")},
                 })
@@ -137,7 +144,7 @@ def _cmd_compare(args) -> int:
                 for rec in latest.get("records", []):
                     previous_records.append({
                         "unique_key": rec.get("unique_key", ""),
-                        "data": {k: (str(v.normalize()) if isinstance(v, Decimal) else v)
+                        "data": {k: (decimal_str(v) if isinstance(v, Decimal) else v)
                                  for k, v in rec.get("data", {}).items()
                                  if not k.startswith("_")},
                     })
@@ -154,9 +161,7 @@ def _cmd_compare(args) -> int:
 
 
 def _cmd_history(args) -> int:
-    cfg = PlumbScoutConfig.from_dict(dict(DEFAULT_CONFIG))
-    if args.config:
-        cfg = _load_config_from_file(Path(args.config))
+    cfg = _config_from_args(args)
     history = SnapshotHistory(cfg.snapshot)
     if args.json:
         print(history.export_json())
@@ -178,67 +183,71 @@ def _cmd_cache(args) -> int:
     return 0
 
 
-def _cmd_scan(args) -> int:
-    """Scan local HTML or URL, compare against latest snapshot, persist new snapshot, export report."""
-    if args.config:
-        cfg = _load_config_from_file(args.config)
-    else:
-        cfg = PlumbScoutConfig.from_dict(dict(DEFAULT_CONFIG))
-
-    source = args.source
-    if source.startswith("http://") or source.startswith("https://"):
-        retriever = Retriever(cfg.retrieval)
-        try:
-            html = retriever.fetch(source, offline=args.offline, refresh=args.refresh)
-        except RetrievalError as e:
-            return _fail(f"Failed to fetch {source}: {e}")
-    else:
-        source_path = Path(source)
-        if not source_path.is_file():
-            return _fail(f"Source file not found: {source}")
-        html = source_path.read_text(encoding="utf-8")
-
-    extractor = Extractor(cfg.extraction)
-    records = extractor.extract_table(html)
-
-    records_for_snapshot = []
-    for rec in records:
-        unique_key = rec.get("_unique_key", "")
-        if not unique_key:
-            return _fail("Extraction failed: no unique key")
-        # Strip internal key from stored data
-        records_for_snapshot.append({
-            "unique_key": unique_key,
-            "data": {k: (str(v.normalize()) if isinstance(v, Decimal) else v)
-                     for k, v in rec.items() if not k.startswith("_")},
-        })
-
-    latest = latest_snapshot(cfg.snapshot)
-    if latest and latest.get("records"):
-        report = compare_records(records_for_snapshot, latest.get("records", []))
-        print("Change report:", json.dumps(report))
-    else:
-        print("No previous snapshot found - this is the first snapshot.")
-
-    new_id = save_snapshot(records_for_snapshot, cfg.snapshot)
-    print(f"Saved new snapshot with ID {new_id}")
-
-    previous = (latest or {}).get("records") or []
-    detailed = compute_detailed_diff(
-        records_for_snapshot, previous, price_fields=cfg.extraction.price_fields
-    )
-    if args.report:
-        from .scheduler import write_report
-
-        written = write_report(detailed, args.report)
-        print(f"Wrote report to {written}")
-
-    violations = evaluate_diff_alerts(detailed, _alert_rules_from_args(args)) if previous else []
+def _print_alerts(violations) -> None:
     for v in violations:
         print(f"ALERT [{v.severity}] {v.message}", file=sys.stderr)
-    if violations and args.fail_on_alert:
-        return 1
-    return 0
+
+
+def _cmd_scan(args) -> int:
+    """Scan local HTML or URL, compare against latest snapshot, persist new snapshot, export report."""
+    cfg = _config_from_args(args)
+    try:
+        result = run_scan_workflow(
+            args.source, cfg, offline=args.offline, refresh=args.refresh,
+            allow_mass_removal=args.allow_mass_removal,
+        )
+    except RetrievalError as e:
+        return _fail(f"Failed to fetch {redact_url(args.source)}: {e}")
+    except FileNotFoundError as e:
+        return _fail(str(e))
+    for warning in result["warnings"]:
+        print(f"warning: {warning}", file=sys.stderr)
+    if result["from_cache"] and not args.offline:
+        print("Note: used the cached copy of this page; pass --refresh to fetch it again.")
+
+    detailed = result["diff"]
+    has_previous = result["previous_snapshot_id"] is not None
+    if has_previous:
+        summary = {k: detailed[k] for k in ("added", "changed", "removed")}
+        summary["counts"] = {k: detailed["counts"][k] for k in ("added", "changed", "removed")}
+        print("Change report:", json.dumps(summary))
+        print(export_diff_text(detailed, cfg.extraction.price_fields), end="")
+    else:
+        print("No previous snapshot found - this is the first snapshot.")
+    print(f"Saved new snapshot with ID {result['snapshot_id']}")
+
+    if args.report:
+        print(f"Wrote report to {write_report(detailed, args.report)}")
+
+    violations = evaluate_diff_alerts(detailed, _alert_rules_from_args(args)) if has_previous else []
+    _print_alerts(violations)
+    return 1 if (violations and args.fail_on_alert) else 0
+
+
+def _cmd_diff(args) -> int:
+    """Compare two catalogue pages directly, without reading or writing snapshot history."""
+    cfg = _config_from_args(args)
+    try:
+        old_records = extract_for_snapshot(read_source(args.old, cfg, refresh=True)[0], cfg)
+        new_records = extract_for_snapshot(read_source(args.new, cfg, refresh=True)[0], cfg)
+    except RetrievalError as e:
+        return _fail(f"Failed to fetch: {e}")
+    except FileNotFoundError as e:
+        return _fail(str(e))
+    detailed = compute_detailed_diff(new_records, old_records, price_fields=cfg.extraction.price_fields)
+    print(export_diff_text(detailed, cfg.extraction.price_fields), end="")
+    if args.report:
+        print(f"Wrote report to {write_report(detailed, args.report)}")
+    violations = evaluate_diff_alerts(detailed, _alert_rules_from_args(args))
+    _print_alerts(violations)
+    return 1 if (violations and args.fail_on_alert) else 0
+
+
+def _cmd_demo(args) -> int:
+    """Run the offline end-to-end demo on the bundled sample supplier catalogues."""
+    from .demo import run_demo
+
+    return run_demo(args.out)
 
 
 def _alert_rules_from_args(args) -> AlertRules:
@@ -276,10 +285,7 @@ def _cmd_watch(args) -> int:
     if args.max_runs is not None and args.max_runs < 1:
         return _fail("Error: --max-runs must be >= 1")
 
-    if args.config:
-        cfg = _load_config_from_file(args.config)
-    else:
-        cfg = PlumbScoutConfig.from_dict(dict(DEFAULT_CONFIG))
+    cfg = _config_from_args(args)
     rules = _alert_rules_from_args(args)
     total_alerts = 0
 
@@ -302,7 +308,7 @@ def _cmd_watch(args) -> int:
         total_alerts += len(run.alerts)
 
     runs_label = f"{args.max_runs} run(s)" if args.max_runs else "until Ctrl+C"
-    print(f"Watching {args.source} every {args.every} ({runs_label}).", flush=True)
+    print(f"Watching {redact_url(args.source)} every {args.every} ({runs_label}).", flush=True)
     try:
         run_watch(
             args.source,
@@ -313,7 +319,8 @@ def _cmd_watch(args) -> int:
             on_run=_on_run,
             stop_on_alert=args.fail_on_alert,
             offline=args.offline,
-            refresh=args.refresh,
+            refresh=not args.offline,  # a watch that re-read the disk cache would never see a change
+            allow_mass_removal=args.allow_mass_removal,
             report_path=args.report,
             webhook_url=webhook,
             notify_on=args.notify_on,
@@ -353,12 +360,26 @@ def _cmd_gui(args) -> int:
 
 
 def _add_alert_args(parser, stop_text: str = "Exit with status 1 when an alert rule fires") -> None:
-    parser.add_argument("--report", type=Path, help="Write the diff report (.json, .csv, .md or .html)")
+    parser.add_argument("--report", type=Path, help="Write the diff report (.json, .csv, .md, .html or .txt)")
     parser.add_argument("--max-rise", type=float, help="Alert when a price rises by >= this %% (0 disables)")
     parser.add_argument("--max-drop", type=float, help="Alert when a price drops by >= this %% (0 disables)")
     parser.add_argument("--max-removed", type=int, help="Alert when >= N rows disappear (0 disables)")
     parser.add_argument("--max-added", type=int, help="Alert when >= N rows appear (0 disables)")
     parser.add_argument("--fail-on-alert", action="store_true", help=stop_text)
+
+
+def _config_from_args(args) -> PlumbScoutConfig:
+    if getattr(args, "config", None):
+        return _load_config_from_file(args.config)
+    return PlumbScoutConfig.from_dict(dict(DEFAULT_CONFIG))
+
+
+def _add_mass_removal_arg(parser) -> None:
+    parser.add_argument(
+        "--allow-mass-removal", action="store_true",
+        help="Accept a scan in which more than half of the known products disappeared "
+             "(by default it is rejected as a broken extraction and nothing is saved)",
+    )
 
 
 def _load_config_from_file(path: Path) -> PlumbScoutConfig:
@@ -407,7 +428,24 @@ def main(argv=None) -> int:
     scan_parser.add_argument("--offline", action="store_true", help="Use only cached content")
     scan_parser.add_argument("--refresh", action="store_true", help="Bypass cache and fetch fresh content")
     _add_alert_args(scan_parser)
+    _add_mass_removal_arg(scan_parser)
     scan_parser.set_defaults(func=_cmd_scan)
+
+    diff_parser = subparsers.add_parser(
+        "diff", help="Compare two catalogue pages (old, new) without touching snapshot history"
+    )
+    diff_parser.add_argument("old", help="Older catalogue: HTML file or allowlisted URL")
+    diff_parser.add_argument("new", help="Newer catalogue: HTML file or allowlisted URL")
+    diff_parser.add_argument("--config", type=Path, help="Path to configuration JSON file")
+    _add_alert_args(diff_parser)
+    diff_parser.set_defaults(func=_cmd_diff)
+
+    demo_parser = subparsers.add_parser(
+        "demo", help="Offline demo: compare two bundled supplier catalogues and raise price alerts"
+    )
+    demo_parser.add_argument("--out", type=Path, default=Path("plumbscout-demo"),
+                             help="Folder for the sample catalogues and reports (default: ./plumbscout-demo)")
+    demo_parser.set_defaults(func=_cmd_demo)
 
     watch_parser = subparsers.add_parser(
         "watch", help="Re-scan a source on a schedule and alert/notify on price changes"
@@ -417,7 +455,9 @@ def main(argv=None) -> int:
     watch_parser.add_argument("--every", default="1h", help="Interval: 30s, 15m, 6h, 1d (default: 1h)")
     watch_parser.add_argument("--max-runs", type=int, default=None, help="Stop after N scans (default: run forever)")
     watch_parser.add_argument("--offline", action="store_true", help="Use only cached content")
-    watch_parser.add_argument("--refresh", action="store_true", help="Bypass cache on every run")
+    watch_parser.add_argument("--refresh", action="store_true",
+                              help="Accepted for compatibility: watch always fetches the live page unless --offline")
+    _add_mass_removal_arg(watch_parser)
     watch_parser.add_argument("--webhook", help="https:// webhook URL (Slack, Discord, or any JSON receiver)")
     watch_parser.add_argument(
         "--notify-on", choices=["alerts", "changes", "always"], default="alerts",
@@ -442,7 +482,7 @@ def main(argv=None) -> int:
 
     try:
         return args.func(args)
-    except (ValidationError, ConfigValidationError, ValueError, OSError) as e:
+    except (ValidationError, ConfigValidationError, RetrievalError, ValueError, OSError) as e:
         return _fail(f"Error: {e}")
 
 

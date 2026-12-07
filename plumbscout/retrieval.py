@@ -2,15 +2,18 @@
 
 import time
 import hashlib
+import ipaddress
 import json
 import logging
 import re
+import socket
 from datetime import datetime
 from pathlib import Path
 from typing import Optional, Set
 from urllib.request import Request, build_opener, HTTPRedirectHandler
+from http.client import HTTPException
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlunparse
 
 from . import __version__
 from .config import RetrievalConfig
@@ -22,6 +25,40 @@ logger = logging.getLogger(__name__)
 class RetrievalError(Exception):
     """Raised when page retrieval fails."""
     pass
+
+
+def redact_url(url: str) -> str:
+    """Drop credentials and the query string so URLs are safe to log or send to a webhook."""
+    try:
+        parts = urlparse(url)
+        if not parts.scheme or not parts.hostname:
+            return url
+        host = parts.hostname + (f":{parts.port}" if parts.port else "")
+        return urlunparse((parts.scheme, host, parts.path, "", "", ""))
+    except ValueError:
+        return "<invalid url>"
+
+
+def assert_public_host(host: str, port: int = 443) -> None:
+    """Raise RetrievalError when ``host`` resolves to a non-public address.
+
+    Blocks loopback, private (RFC 1918), link-local (cloud metadata at
+    169.254.169.254), CGNAT, multicast and reserved ranges, so an allowlisted or
+    webhook hostname cannot be pointed at the local network.
+    shortcut: resolve-then-connect leaves a DNS-rebinding window, pin the resolved IP if this ever runs server-side.
+    """
+    try:
+        infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    except (OSError, UnicodeError) as exc:
+        raise RetrievalError(f"Cannot resolve host {host}: {exc}") from exc
+    for info in infos:
+        address = ipaddress.ip_address(info[4][0].split("%")[0])
+        mapped = getattr(address, "ipv4_mapped", None)
+        if not (mapped or address).is_global:
+            raise RetrievalError(
+                f"Host {host} resolves to a non-public address ({address}); "
+                f"set \"allow_private_hosts\": true in the config to scan your own network"
+            )
 
 
 class _ValidatingRedirectHandler(HTTPRedirectHandler):
@@ -46,6 +83,7 @@ class _ValidatingRedirectHandler(HTTPRedirectHandler):
             raise RetrievalError(f"Unsupported protocol for redirect: {scheme}")
         if not domain or domain not in self.allowlist:
             raise RetrievalError(f"Redirect to non-allowed domain: {domain}")
+        self._retriever._check_host(parsed)
 
         self._redirect_count += 1
         if self._redirect_count > self.max_redirects:
@@ -62,6 +100,7 @@ class Retriever:
     def __init__(self, config: RetrievalConfig) -> None:
         self.config = config
         self._last_request_time = 0.0  # monotonic time of last actual request
+        self.last_from_cache = False  # True when the last fetch() was served from disk
         self._cache_dir = Path(config.cache_dir) if config.cache_dir else None
         if self._cache_dir:
             self._cache_dir.mkdir(parents=True, exist_ok=True)
@@ -80,6 +119,10 @@ class Retriever:
             if elapsed < self.config.pacing_delay:
                 time.sleep(self.config.pacing_delay - elapsed)
         self._last_request_time = time.monotonic()
+
+    def _check_host(self, parsed) -> None:
+        if not self.config.allow_private_hosts:
+            assert_public_host(parsed.hostname or "", parsed.port or (443 if parsed.scheme == "https" else 80))
 
     # ------------------------------------------------------------------
     # Public API
@@ -100,6 +143,7 @@ class Retriever:
         """
         # Reset redirect count for this fetch
         self._redirect_handler._redirect_count = 0
+        self.last_from_cache = False
 
         parsed = urlparse(url)
         domain = parsed.hostname or ""
@@ -122,6 +166,7 @@ class Retriever:
             if self._cache_dir:
                 cached = self._read_cache(cache_key)
                 if cached is not None:
+                    self.last_from_cache = True
                     return cached["content"]
                 else:
                     raise RetrievalError("Offline mode and no cached content available")
@@ -132,25 +177,34 @@ class Retriever:
         if not refresh:
             cached = self._read_cache(cache_key)
             if cached is not None:
-                logger.info("Using cached content for %s", url)
+                logger.info("Using cached content for %s", redact_url(url))
+                self.last_from_cache = True
                 return cached["content"]
 
         # Actual request
         self._pace_before_request()  # pacing and time recording
+        self._check_host(parsed)
         req = Request(url, headers={"User-Agent": f"PlumbScout/{__version__}"})
+        safe_url = redact_url(url)
+        limit = self.config.max_response_bytes
         try:
-            with self._opener.open(req, timeout=30) as response:
-                # Content type and charset
-                content_type = response.headers.get("Content-Type", "")
-                charset = "utf-8"
-                if "charset=" in content_type:
-                    charset = content_type.split("charset=")[-1].strip()
-                raw = response.read()
-                content = raw.decode(charset, errors="replace")
+            with self._opener.open(req, timeout=self.config.timeout) as response:
+                raw = response.read(limit + 1)
+                if len(raw) > limit:
+                    raise RetrievalError(f"Response from {safe_url} is larger than {limit} bytes")
+                charset = response.headers.get_content_charset() or "utf-8"
+                try:
+                    content = raw.decode(charset, errors="replace")
+                except LookupError:  # server sent an unknown charset name
+                    content = raw.decode("utf-8", errors="replace")
         except HTTPError as e:
-            raise RetrievalError(f"HTTP {e.code} fetching {url}: {e.reason}")
+            raise RetrievalError(f"HTTP {e.code} fetching {safe_url}: {e.reason}")
         except URLError as e:
-            raise RetrievalError(f"Failed to fetch {url}: {e.reason}")
+            raise RetrievalError(f"Failed to fetch {safe_url}: {e.reason}")
+        except (OSError, HTTPException) as e:  # read timeouts, resets, truncated bodies
+            raise RetrievalError(f"Failed to fetch {safe_url}: {str(e) or type(e).__name__}")
+        if not content.strip():
+            raise RetrievalError(f"Empty response from {safe_url}")
 
         # Write cache after successful read
         if self._cache_dir:

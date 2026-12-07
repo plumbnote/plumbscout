@@ -43,6 +43,7 @@ class _ScanWorker(QThread):
         offline: bool,
         refresh: bool,
         save: bool,
+        allow_mass_removal: bool = False,
         parent: Optional[QWidget] = None,
     ) -> None:
         super().__init__(parent)
@@ -51,6 +52,7 @@ class _ScanWorker(QThread):
         self._offline = offline
         self._refresh = refresh
         self._save = save
+        self._allow_mass_removal = allow_mass_removal
 
     def run(self) -> None:
         try:
@@ -60,6 +62,7 @@ class _ScanWorker(QThread):
                 offline=self._offline,
                 refresh=self._refresh,
                 save=self._save,
+                allow_mass_removal=self._allow_mass_removal,
             )
             self.finishedResult.emit(result)
         except Exception as exc:  # noqa: BLE001 — surface workflow errors to UI thread
@@ -143,6 +146,12 @@ class ScannerPanelWidget(QWidget):
         self.chk_refresh = QCheckBox("Refresh (bypass cache)", self)
         flags_row.addWidget(self.chk_offline)
         flags_row.addWidget(self.chk_refresh)
+        self.chk_allow_mass_removal = QCheckBox("Accept mass removal", self)
+        self.chk_allow_mass_removal.setToolTip(
+            "A scan that loses more than half of the known products is rejected as a broken page.\n"
+            "Tick this once if the supplier really did remove them; it unticks after the next scan."
+        )
+        flags_row.addWidget(self.chk_allow_mass_removal)
         flags_row.addSpacing(24)
         self.chk_auto_scan = QCheckBox("Auto-scan every", self)
         self.chk_auto_scan.setToolTip("Re-scan the source on a schedule and save a snapshot each time")
@@ -224,7 +233,8 @@ class ScannerPanelWidget(QWidget):
             return
         stamp = datetime.now().strftime("%H:%M")
         self.auto_scan_status.setText(f"(last run {stamp}, every {self.spin_auto_minutes.value()} min)")
-        if self.start_scan_async(save=True):
+        # A scheduled scan must read the live page, never the disk cache.
+        if self.start_scan_async(save=True, force_refresh=True):
             self._last_scan_was_scheduled = True
 
     def set_config(self, cfg: PlumbScoutConfig) -> None:
@@ -271,7 +281,7 @@ class ScannerPanelWidget(QWidget):
         self.btn_scan_save.setEnabled(not scanning)
         self.btn_dry_run.setEnabled(not scanning)
 
-    def start_scan_async(self, save: bool = True) -> bool:
+    def start_scan_async(self, save: bool = True, force_refresh: bool = False) -> bool:
         """Start the scan workflow on a background QThread; returns True if launched."""
         if self._active_worker is not None and self._active_worker.isRunning():
             self._log("Scan already in progress.")
@@ -292,6 +302,7 @@ class ScannerPanelWidget(QWidget):
             "allowlist": settings["allowlist"],
             "max_redirects": settings["max_redirects"],
             "pacing_delay": settings["pacing_delay"],
+            **self._config.retrieval.limits(),
             "cache_dir": settings["cache_dir"],
             "history_dir": settings["history_dir"],
             "export_formats": sorted(self._config.snapshot.export_formats),
@@ -315,10 +326,12 @@ class ScannerPanelWidget(QWidget):
             source,
             cfg,
             offline=settings["offline"],
-            refresh=settings["refresh"],
+            refresh=settings["refresh"] or (force_refresh and not settings["offline"]),
             save=save,
+            allow_mass_removal=self.chk_allow_mass_removal.isChecked(),
             parent=None,
         )
+        self.chk_allow_mass_removal.setChecked(False)  # one scan only: it switches a safety check off
         worker.finishedResult.connect(self._on_worker_finished)
         worker.failedError.connect(self._on_worker_failed)
         worker.finished.connect(self._on_worker_cleanup)
@@ -371,6 +384,10 @@ class ScannerPanelWidget(QWidget):
         self._last_result = result
         diff = result.get("diff") or {}
         counts = diff.get("counts", {})
+        for warning in result.get("warnings") or []:
+            self._log(f"Warning: {warning}")
+        if result.get("from_cache"):
+            self._log("Used the cached copy of this page; tick Refresh to fetch it again.")
         self._log(
             f"Scan finished — added={counts.get('added', 0)}, "
             f"changed={counts.get('changed', 0)}, "

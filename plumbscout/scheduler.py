@@ -10,6 +10,7 @@ import json
 import re
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -18,11 +19,13 @@ from typing import Any, Callable, Dict, List, Optional
 
 from .alerts import AlertRules, AlertViolation, evaluate_diff_alerts
 from .config import PlumbScoutConfig
+from .retrieval import RetrievalError, assert_public_host, redact_url
 from .diff_service import (
     export_diff_csv,
     export_diff_html,
     export_diff_json,
     export_diff_markdown,
+    export_diff_text,
     run_scan_workflow,
 )
 
@@ -59,7 +62,9 @@ def render_report(diff_result: Dict[str, Any], fmt: str) -> str:
         return export_diff_markdown(diff_result)
     if fmt in ("html", "htm"):
         return export_diff_html(diff_result)
-    raise ValueError(f"Unsupported report format: {fmt!r} (use json, csv, md or html)")
+    if fmt in ("txt", "text"):
+        return export_diff_text(diff_result)
+    raise ValueError(f"Unsupported report format: {fmt!r} (use json, csv, md, html or txt)")
 
 
 def write_report(diff_result: Dict[str, Any], path: Path) -> Path:
@@ -74,11 +79,21 @@ def write_report(diff_result: Dict[str, Any], path: Path) -> Path:
 def validate_webhook_url(url: str) -> str:
     """Accept only https:// webhook URLs (http://localhost is allowed for testing)."""
     url = (url or "").strip()
-    if url.startswith("https://"):
+    if re.match(r"^https://[^/@\s]+(/|$)", url):  # no user:pass@ tricks in the authority
         return url
     if re.match(r"^http://(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(/|$)", url):
         return url
     raise ValueError("Webhook URL must use https:// (http:// is only allowed for localhost)")
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """A webhook that redirects is refused: the payload must only go where the user pointed it."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise urllib.error.HTTPError(req.full_url, code, "webhook redirects are not followed", headers, fp)
+
+
+_webhook_opener = urllib.request.build_opener(_NoRedirect)
 
 
 def build_webhook_payload(
@@ -93,6 +108,7 @@ def build_webhook_payload(
     structured fields carry the machine-readable detail.
     """
     counts = diff_result.get("counts") or {}
+    source = redact_url(source)  # a catalogue URL may carry a token; the webhook is a third party
     summary = (
         f"PlumbScout: {source} — added {counts.get('added', 0)}, "
         f"changed {counts.get('changed', 0)}, removed {counts.get('removed', 0)}"
@@ -118,6 +134,12 @@ def build_webhook_payload(
 def post_webhook(url: str, payload: Dict[str, Any], timeout: float = 10.0) -> int:
     """POST a JSON payload to a webhook; returns the HTTP status code."""
     url = validate_webhook_url(url)
+    if url.startswith("https://"):  # the explicit http://localhost test target is the only local one
+        parts = urllib.parse.urlsplit(url)
+        try:
+            assert_public_host(parts.hostname or "", parts.port or 443)
+        except RetrievalError as exc:
+            raise ValueError(f"Webhook refused: {exc}") from exc
     body = json.dumps(payload).encode("utf-8")
     request = urllib.request.Request(
         url,
@@ -125,7 +147,7 @@ def post_webhook(url: str, payload: Dict[str, Any], timeout: float = 10.0) -> in
         headers={"Content-Type": "application/json", "User-Agent": "PlumbScout"},
         method="POST",
     )
-    with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310 — scheme validated above
+    with _webhook_opener.open(request, timeout=timeout) as response:  # scheme and host validated above
         return int(response.status)
 
 
@@ -157,6 +179,7 @@ def scan_once(
     offline: bool = False,
     refresh: bool = False,
     save: bool = True,
+    allow_mass_removal: bool = False,
     report_path: Optional[Path] = None,
     webhook_url: Optional[str] = None,
     notify_on: str = "alerts",
@@ -168,12 +191,15 @@ def scan_once(
     """
     started = datetime.now(timezone.utc).isoformat(timespec="seconds")
     try:
-        result = run_scan_workflow(source, config, offline=offline, refresh=refresh, save=save)
+        result = run_scan_workflow(
+            source, config, offline=offline, refresh=refresh, save=save, allow_mass_removal=allow_mass_removal
+        )
     except Exception as exc:  # noqa: BLE001 — a failed run must not kill the watch loop
         return WatchRun(run=run, started_at=started, ok=False, error=str(exc))
 
     diff = result.get("diff") or {}
-    alerts = evaluate_diff_alerts(diff, rules)
+    # The first scan has nothing to compare against: every row is "added" and no rule should fire.
+    alerts = evaluate_diff_alerts(diff, rules) if result.get("previous_snapshot_id") else []
     outcome = WatchRun(
         run=run,
         started_at=started,

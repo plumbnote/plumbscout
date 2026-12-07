@@ -352,6 +352,7 @@ class SchemaMapperWidget(QWidget):
             "allowlist": sorted(base.retrieval.allowlist),
             "max_redirects": base.retrieval.max_redirects,
             "pacing_delay": base.retrieval.pacing_delay,
+            **base.retrieval.limits(),
             "cache_dir": str(base.retrieval.cache_dir or ""),
             "history_dir": str(base.snapshot.history_dir),
             "export_formats": sorted(base.snapshot.export_formats),
