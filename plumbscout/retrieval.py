@@ -7,7 +7,7 @@ import json
 import logging
 import re
 import socket
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional, Set
 from urllib.request import Request, build_opener, HTTPRedirectHandler
@@ -16,7 +16,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse, urlunparse
 
 from . import __version__
-from .config import RetrievalConfig
+from .config import RetrievalConfig, normalize_host
 
 
 logger = logging.getLogger(__name__)
@@ -94,16 +94,19 @@ class _ValidatingRedirectHandler(HTTPRedirectHandler):
     def __init__(self, allowlist: Set[str], max_redirects: int, retriever: "Retriever"):
         self.allowlist = allowlist
         self.max_redirects = max_redirects
+        self.max_redirections = max_redirects + 1  # the stdlib's own cap (10) would win otherwise
         self._retriever = retriever
         self._redirect_count = 0
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         # Validate newurl BEFORE any network request to this URL
         parsed = urlparse(newurl)
-        domain = parsed.hostname or ""
+        domain = normalize_host(parsed.hostname or "")
         scheme = parsed.scheme.lower()
         if scheme not in ("http", "https"):
             raise RetrievalError(f"Unsupported protocol for redirect: {scheme}")
+        if scheme == "http" and urlparse(getattr(req, "full_url", "")).scheme.lower() == "https":
+            raise RetrievalError(f"Refused redirect from https to plain http: {redact_url(newurl)}")
         if not domain or domain not in self.allowlist:
             raise RetrievalError(f"Redirect to non-allowed domain: {domain}")
         self._retriever._check_host(parsed)
@@ -125,11 +128,11 @@ class Retriever:
         self._last_request_time = 0.0  # monotonic time of last actual request
         self.last_from_cache = False  # True when the last fetch() was served from disk
         self._cache_dir = Path(config.cache_dir) if config.cache_dir else None
-        if self._cache_dir:
-            self._cache_dir.mkdir(parents=True, exist_ok=True)
 
         # Build opener with validating redirect handler
-        self._redirect_handler = _ValidatingRedirectHandler(set(config.allowlist), config.max_redirects, self)
+        # Normalised here too: a RetrievalConfig built in code skips from_dict.
+        self._allowlist = {normalize_host(h) for h in config.allowlist} - {""}
+        self._redirect_handler = _ValidatingRedirectHandler(self._allowlist, config.max_redirects, self)
         self._opener = build_opener(self._redirect_handler)
 
     # ------------------------------------------------------------------
@@ -169,7 +172,7 @@ class Retriever:
         self.last_from_cache = False
 
         parsed = urlparse(url)
-        domain = parsed.hostname or ""
+        domain = normalize_host(parsed.hostname or "")
         scheme = parsed.scheme.lower()
 
         # Protocol validation
@@ -177,10 +180,13 @@ class Retriever:
             raise RetrievalError(f"Unsupported protocol: {scheme}")
 
         # Allowlist check (empty allowlist denies network)
-        if not self.config.allowlist:
+        if not self._allowlist:
             raise RetrievalError("Empty allowlist denies network access")
-        if domain not in self.config.allowlist:
-            raise RetrievalError(f"Domain not in allowlist: {domain}")
+        if domain not in self._allowlist:
+            raise RetrievalError(
+                f"Domain not in allowlist: {domain} (allowlist: {', '.join(sorted(self._allowlist))}; "
+                f"subdomains such as www. must be listed separately)"
+            )
 
         cache_key = self._cache_key(url)
 
@@ -245,7 +251,9 @@ class Retriever:
 
         # Write cache after successful read
         if self._cache_dir:
-            self._write_cache(cache_key, {"content": content, "url": url, "fetched_at": datetime.utcnow().isoformat()})
+            # The URL may carry a token in its query string; the cache file must not.
+            fetched_at = datetime.now(timezone.utc).replace(tzinfo=None).isoformat()
+            self._write_cache(cache_key, {"content": content, "url": redact_url(url), "fetched_at": fetched_at})
 
         return content
 
@@ -272,6 +280,7 @@ class Retriever:
         """Write JSON entry to cache directory."""
         if not self._cache_dir:
             return
+        self._cache_dir.mkdir(parents=True, exist_ok=True)
         path = self._cache_dir / key
         path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
 
