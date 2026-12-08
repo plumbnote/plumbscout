@@ -105,30 +105,30 @@ def test_smoke_test_exe_passes_on_clean_exit_and_fails_on_crash_or_timeout(tmp_p
     )
     ok_timeout, msg_timeout = smoke_mod.smoke_test_executable(
         Path(sys.executable),
-        timeout=1.2,
+        timeout=5,  # long enough for a loaded runner to spawn the child and write its PID
         extra_args=("-c", parent_script),
     )
     assert ok_timeout is False
     assert "timed out" in msg_timeout.lower()
-    if child_pid_file.is_file():
-        child_pid = int(child_pid_file.read_text(encoding="utf-8").strip())
-        # Verify child process was terminated (no child left behind)
-        if sys.platform == "win32":
-            import subprocess as sp
-            res = sp.run(
-                ["tasklist", "/FI", f"PID eq {child_pid}", "/NH"],
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            assert str(child_pid) not in res.stdout
-        else:
-            import os
-            try:
-                os.kill(child_pid, 0)
-                raise AssertionError(f"Child PID {child_pid} still alive after timeout kill")
-            except ProcessLookupError:
-                pass
+    assert child_pid_file.is_file(), "child never started, so the process-tree kill was not exercised"
+    child_pid = int(child_pid_file.read_text(encoding="utf-8").strip())
+    # Verify child process was terminated (no child left behind)
+    if sys.platform == "win32":
+        import subprocess as sp
+        res = sp.run(
+            ["tasklist", "/FI", f"PID eq {child_pid}", "/NH"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert str(child_pid) not in res.stdout
+    else:
+        import os
+        try:
+            os.kill(child_pid, 0)
+            raise AssertionError(f"Child PID {child_pid} still alive after timeout kill")
+        except ProcessLookupError:
+            pass
 
 
 def test_gui_smoke_test_flag_exits_zero_cleanly():

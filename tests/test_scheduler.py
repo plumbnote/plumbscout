@@ -267,9 +267,6 @@ def test_history_refresh_shows_records_of_newest_snapshot(tmp_path: Path):
         panel.refresh_history()
         assert panel.records_table.item(0, 1).text() == "10"
 
-        import time
-
-        time.sleep(1.1)  # created_at has one-second resolution
         history.save_snapshot([{"unique_key": "P-1", "data": {"sku": "P-1", "price": "12"}}])
         panel.refresh_history()
         assert panel.records_table.item(0, 1).text() == "12"

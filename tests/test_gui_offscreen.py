@@ -143,8 +143,9 @@ def test_end_to_end_scan_diff_filter_and_export(window: PlumbScoutMainWindow, tm
     window.history_panel.export_history_to_file(str(hist_csv_path), "csv")
     assert hist_json_path.exists()
     assert hist_csv_path.exists()
-    hist_records = json.loads(hist_json_path.read_text(encoding="utf-8"))
-    assert len(hist_records) >= 4
+    hist_snapshots = json.loads(hist_json_path.read_text(encoding="utf-8"))
+    assert len(hist_snapshots) == 2  # one entry per snapshot, each keeping its id
+    assert sum(len(s["records"]) for s in hist_snapshots) >= 4
     assert "P-14" in hist_csv_path.read_text(encoding="utf-8")
 
 
@@ -210,7 +211,8 @@ def test_b3_editing_schema_preserves_scanner_settings_and_saves_merged(window: P
     data = json.loads(saved_cfg.read_text(encoding="utf-8"))
     assert data["allowlist"] == ["supplier.example.org"]
     assert data["pacing_delay"] == 5.0
-    assert data["history_dir"] == custom_history
+    # Saved relative to the config file's folder so the config stays portable.
+    assert (saved_cfg.parent / data["history_dir"]).resolve() == Path(custom_history).resolve()
 
 
 def test_b4_history_compare_uses_configured_non_default_price_field(qapp, tmp_path: Path):
@@ -307,10 +309,11 @@ def test_b6_scan_runs_on_background_thread_and_toggles_buttons(window: PlumbScou
 
 def test_small_non_utf8_html_handled_cleanly(window: PlumbScoutMainWindow, tmp_path: Path):
     bad_file = tmp_path / "latin1.html"
-    bad_file.write_bytes(b"\xff\xfe<table><tr><td>\x80</td></tr></table>")
+    bad_file.write_bytes(b"<table><tr><td>\x80</td></tr></table>")
     ok = window.schema_mapper.load_html_file(str(bad_file))
-    assert ok is False
-    assert "failed to load" in window.schema_mapper.validation_label.text().lower()
+    assert ok is True  # Windows-1252 saved pages are decoded, with a visible warning
+    assert "windows-1252" in window.schema_mapper.validation_label.text().lower()
+    assert "€" in window.schema_mapper.html_editor.toPlainText()
 
 
 def test_r1_schema_tab_load_config_applies_full_retrieval_and_snapshot_settings(
