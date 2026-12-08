@@ -49,6 +49,23 @@ Prepared, not yet tagged or published.
 - Webhooks followed redirects and could be pointed at private addresses.
 - Catalogue URLs were logged and sent to the webhook with their credentials and query string.
 - Local HTML files with a UTF-8 byte-order mark are read correctly.
+- A table nested inside a cell ended the outer table, so every row after it was dropped and
+  reported as removed. Only top-level tables are read now, and omitted `</td>` / `</tr>` tags no
+  longer lose rows.
+- A failing `watch` only wrote to stderr. The webhook now gets one message when scans start
+  failing and one when they recover.
+- A malformed webhook response or an unwritable report path stopped the watch loop.
+- A server trickling bytes could stall a fetch for ever; `timeout` now also bounds the whole
+  download.
+- The private-address check now also unwraps 6to4, NAT64, Teredo and IPv4-compatible IPv6.
+
+### Added in review
+
+- Config key `decimal_separator` (`","` or `"."`) to remove number-format guessing. Without it,
+  `0,125` is now read as 0.125 (it was 125).
+- Only known symbols and ISO 4217 codes count as a currency; `12.50 net` is rejected.
+- A `rows_skipped` alert when more rows were skipped than in the previous scan and products are
+  missing: the removals may be rows that could not be read.
 
 - "Latest snapshot" could pick an older snapshot when two scans were saved in the same clock tick
   (Windows) or when a committed `.history/` was checked out fresh (GitHub Actions recipe), so a

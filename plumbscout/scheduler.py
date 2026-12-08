@@ -6,6 +6,7 @@ command, cron/CI jobs, and the desktop app's auto-scan timer.
 
 from __future__ import annotations
 
+import http.client
 import json
 import re
 import time
@@ -208,8 +209,12 @@ def scan_once(
         alerts=alerts,
         snapshot_id=result.get("snapshot_id"),
     )
+    problems: List[str] = []
     if report_path is not None:
-        write_report(diff, report_path)
+        try:
+            write_report(diff, report_path)
+        except (OSError, ValueError) as exc:  # a full disk or locked file must not stop the watch
+            problems.append(f"report not written: {exc}")
 
     should_notify = (
         notify_on == "always"
@@ -217,12 +222,41 @@ def scan_once(
         or (notify_on == "alerts" and bool(alerts))
     )
     if webhook_url and should_notify:
-        try:
-            post_webhook(webhook_url, build_webhook_payload(source, diff, alerts, outcome.snapshot_id))
-            outcome.notified = True
-        except (urllib.error.URLError, OSError, ValueError) as exc:
-            outcome.error = f"webhook failed: {exc}"
+        failure = _notify(webhook_url, build_webhook_payload(source, diff, alerts, outcome.snapshot_id))
+        outcome.notified = failure is None
+        if failure:
+            problems.append(failure)
+    outcome.error = "; ".join(problems) or None
     return outcome
+
+
+def _notify(webhook_url: str, payload: Dict[str, Any]) -> Optional[str]:
+    """POST to the webhook; return an error text instead of raising, whatever the receiver does."""
+    try:
+        post_webhook(webhook_url, payload)
+    except (OSError, ValueError, http.client.HTTPException) as exc:  # URLError is an OSError
+        return f"webhook failed: {str(exc) or type(exc).__name__}"
+    return None
+
+
+def build_status_payload(source: str, status: str, error: Optional[str] = None) -> Dict[str, Any]:
+    """Webhook payload for a watch that started failing (``"failed"``) or works again (``"recovered"``)."""
+    source = redact_url(source)
+    if status == "failed":
+        summary = (
+            f"PlumbScout: scan of {source} FAILED: {error}. Nothing was saved and no changes "
+            f"will be reported until it works again."
+        )
+    else:
+        summary = f"PlumbScout: scan of {source} is working again."
+    return {
+        "text": summary,
+        "content": summary[:2000],
+        "source": source,
+        "status": status,
+        "error": error,
+        "timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    }
 
 
 def run_watch(
@@ -246,9 +280,21 @@ def run_watch(
         raise ValueError("max_runs must be >= 1")
     runs: List[WatchRun] = []
     run = 0
+    webhook_url = scan_kwargs.get("webhook_url")
+    was_ok: Optional[bool] = None
     while max_runs is None or run < max_runs:
         run += 1
         outcome = scan_once(source, config, rules, run=run, **scan_kwargs)
+        # A watch that keeps failing would otherwise go quiet for ever. Tell the webhook once
+        # when it breaks and once when it recovers, not on every interval.
+        if webhook_url and outcome.ok is not was_ok and (not outcome.ok or was_ok is False):
+            status = "recovered" if outcome.ok else "failed"
+            failure = _notify(webhook_url, build_status_payload(source, status, outcome.error))
+            if failure:
+                outcome.error = "; ".join(filter(None, [outcome.error, failure]))
+            elif not outcome.ok:
+                outcome.notified = True
+        was_ok = outcome.ok
         runs.append(outcome)
         if on_run is not None:
             on_run(outcome)

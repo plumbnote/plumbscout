@@ -153,6 +153,7 @@ def _cmd_compare(args) -> int:
             [{"unique_key": r.get("_unique_key", ""), "data": {k: v for k, v in r.items() if k != "_unique_key"}}
              for r in records],
             previous_records,
+            cfg.extraction.price_fields,
         )
         print(json.dumps(report, indent=2))
         return 0
@@ -292,7 +293,8 @@ def _cmd_watch(args) -> int:
     def _on_run(run) -> None:
         nonlocal total_alerts
         if not run.ok:
-            print(f"[{run.started_at}] run {run.run}: scan failed: {run.error}", file=sys.stderr, flush=True)
+            print(f"[{run.started_at}] run {run.run}: scan failed: {run.error}"
+                  + (" (webhook notified)" if run.notified else ""), file=sys.stderr, flush=True)
             return
         counts = run.diff.get("counts", {})
         print(

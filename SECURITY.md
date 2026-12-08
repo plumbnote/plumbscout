@@ -23,7 +23,7 @@ We aim to acknowledge reports within 72 hours and provide a fix or mitigation pl
 PlumbScout is built with the following defense-in-depth guarantees:
 
 1. **Allowlist-only network retrieval**: Empty allowlists deny all network requests by default. Every HTTP redirect destination is validated against the allowlist and protocol (`http`/`https`) before any network contact occurs.
-   Hosts that resolve to loopback, private (RFC 1918), link-local (cloud metadata), CGNAT or reserved addresses are refused even when allowlisted, unless the config sets `"allow_private_hosts": true`. The check resolves the name before connecting; it is not a defence against DNS rebinding by a hostile allowlisted supplier. Every fetch has a timeout (default 30 s) and a response size cap (default 10 MB).
+   Hosts that resolve to loopback, private (RFC 1918), link-local (cloud metadata), CGNAT or reserved addresses are refused even when allowlisted, unless the config sets `"allow_private_hosts": true`. The check resolves the name before connecting; it is not a defence against DNS rebinding by a hostile allowlisted supplier. IPv6 forms that carry an IPv4 address (IPv4-mapped, 6to4, NAT64, Teredo, IPv4-compatible) are unwrapped first. Every fetch has a timeout that also bounds the whole download (default 30 s) and a response size cap (default 10 MB).
 2. **Scoped cache deletion**: `Retriever.clear_cache()` deletes only files matching the 64-character lowercase hex SHA-256 cache filename pattern (`^[0-9a-f]{64}\.json$`). Unrelated files in the selected directory are never removed.
 3. **UUID snapshot storage**: Snapshot files are written atomically under UUID filenames so untrusted catalogue keys can never cause path traversal.
 4. **Export sanitization**:

@@ -177,6 +177,9 @@ plumbscout watch https://supplier.example.com/prices --config scout.json \
 - `--every` takes `30s`, `15m`, `6h` or `1d` (10 s minimum, to stay polite to suppliers).
 - `--notify-on alerts|changes|always` sets when the webhook fires. The payload carries `text`
   (Slack), `content` (Discord) and structured `counts` and `alerts` for anything else.
+- If a scan fails (site down, layout changed), the webhook gets one "scan FAILED" message and
+  one more when it works again, whatever `--notify-on` says. It is not repeated every interval.
+  A webhook or report that cannot be written is logged and the watch keeps running.
 - `--fail-on-alert` stops and exits `1` when a rule fires. Use it in cron or CI.
 - `--report latest.md` rewrites a JSON, CSV, Markdown, HTML or plain-text report after every run.
 - `watch` always fetches the live page. A one-off `scan` of a URL reuses the disk cache if there
@@ -246,6 +249,7 @@ an alert. Exit codes: `0` OK, `1` alert fired with `--fail-on-alert`,
   "price_fields": ["price"],
   "unique_key_fields": ["sku"],
   "column_indexes": {"sku": 0, "name": 1, "price": 2},
+  "decimal_separator": null,
   "allowlist": ["supplier.example.com"],
   "max_redirects": 5,
   "pacing_delay": 1.0,
@@ -264,17 +268,25 @@ an alert. Exit codes: `0` OK, `1` alert fired with `--fail-on-alert`,
 - An **empty `allowlist` blocks all network access**. Local files always work.
 - Prices are parsed as `Decimal`, so there are no floating-point surprises in deltas. Percentages
   are rounded half-up to two places.
-- Price cells may carry a currency symbol or code and either decimal convention: `€24.00`,
-  `24,00 EUR`, `USD 1,299.50`. The currency is stored as `<field>_currency`; if it changes, the
-  row is flagged and no percentage is calculated across currencies. Text such as `POA` is an
-  error, not a guess.
+- Price cells may carry a known currency symbol or an ISO 4217 code: `€24.00`, `24,00 EUR`,
+  `USD 1,299.50`. The currency is stored as `<field>_currency`; if it changes, the row is flagged
+  and no percentage is calculated across currencies. Any other text next to the number (`POA`,
+  `12.50 net`) is an error, not a guess.
+- **Number format.** Set `"decimal_separator": ","` or `"."` when you know the supplier's
+  convention; the other character then only groups thousands and anything that contradicts it is
+  an error. Without it PlumbScout infers per cell, and that guess has limits: with both `,` and
+  `.` the last one is the decimal separator; a lone comma before exactly three digits groups
+  thousands (`1,299` is 1299) unless the whole part is zero (`0,125` is 0.125); a lone dot is
+  always a decimal point, so a German `1.049` (one thousand and forty-nine) is read as 1.049.
+  Set the option for any catalogue that writes thousands with a dot.
 - A price field that is not in `required_fields` may be empty: the row is kept and you get a
   "price is no longer listed" alert when a price disappears.
 - Use one `history_dir` per supplier. Two catalogues sharing a history would be compared with
   each other (PlumbScout refuses that as a mass removal).
 - Duplicate rows: exact repeats are collapsed with a warning. The same key with different values
   stops the scan and asks you to add a column to `unique_key_fields`.
-- `timeout` (seconds) and `max_response_bytes` bound every fetch. `allow_private_hosts` must be
+- `timeout` (seconds) applies to each network operation and to the whole download;
+  `max_response_bytes` caps its size. `allow_private_hosts` must be
   `true` to scan a server on your own network (see Security).
 </details>
 
@@ -321,7 +333,9 @@ allowlists, pacing, caching and a 10-second minimum watch interval keep it polit
 site's terms.
 
 **Which rows does it read?** Every data row (`<tr>` with `<td>` cells) inside the page's
-`<table>` elements. Header rows (`<thead>` or all-`<th>` rows) are skipped automatically. Use
+top-level `<table>` elements; a table nested inside a cell is ignored. Header rows (`<thead>` or
+all-`<th>` rows) are skipped automatically, and so are single-cell section headings. If more rows
+are skipped than in the previous scan and products went missing, the alert says so. Use
 column indexes to pick columns. If a page has several unrelated tables, save just the price list
 or point PlumbScout at the supplier's export page. A per-table selector is on the
 [roadmap](CHANGELOG.md).

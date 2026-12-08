@@ -60,7 +60,7 @@ class _Server:
             def do_GET(self):
                 # Drain the request body first: closing a socket with unread data makes Windows
                 # reset the connection, and the client then sees a reset instead of our response.
-                self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                self.body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
                 respond(self)
 
             do_POST = do_GET

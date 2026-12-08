@@ -349,6 +349,7 @@ class SchemaMapperWidget(QWidget):
             "price_fields": extraction_part["price_fields"],
             "unique_key_fields": extraction_part["unique_key_fields"],
             "column_indexes": extraction_part["column_indexes"],
+            "decimal_separator": base.extraction.decimal_separator,
             "allowlist": sorted(base.retrieval.allowlist),
             "max_redirects": base.retrieval.max_redirects,
             "pacing_delay": base.retrieval.pacing_delay,

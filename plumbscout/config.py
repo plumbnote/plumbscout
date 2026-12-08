@@ -31,6 +31,7 @@ class ExtractionConfig:
     price_fields: Set[str] = field(default_factory=set)
     unique_key_fields: Set[str] = field(default_factory=set)
     column_indexes: Dict[str, int] = field(default_factory=dict)  # field name -> 0-based column index
+    decimal_separator: Optional[str] = None  # "," or "." for price cells; None infers it per cell
 
 
 @dataclass
@@ -81,6 +82,7 @@ class PlumbScoutConfig:
             price_fields=set(data.get("price_fields", ["price"])),
             unique_key_fields=set(data.get("unique_key_fields", ["sku"])),
             column_indexes=dict(data.get("column_indexes") or {}),
+            decimal_separator=data.get("decimal_separator") or None,
         )
         retrieval = RetrievalConfig(
             allowlist=set(data.get("allowlist") or []),
@@ -122,6 +124,9 @@ class PlumbScoutConfig:
             raise ConfigValidationError("max_redirects must be an integer")
         if retrieval.max_redirects < 0:
             raise ConfigValidationError("max_redirects must be non-negative")
+
+        if extraction.decimal_separator not in (None, ",", "."):
+            raise ConfigValidationError('decimal_separator must be "," or "." (or omitted to infer it)')
 
         # Unique key fields must be non-empty
         if not extraction.unique_key_fields:

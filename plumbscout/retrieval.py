@@ -39,6 +39,30 @@ def redact_url(url: str) -> str:
         return "<invalid url>"
 
 
+_NAT64 = ipaddress.ip_network("64:ff9b::/96")
+_IPV4_COMPATIBLE = ipaddress.ip_network("::/96")
+
+
+def _with_embedded_ipv4(address) -> list:
+    """The address plus any IPv4 address an IPv6 transition format carries inside it.
+
+    ``::ffff:10.0.0.1``, ``2002:0a00:0001::`` (6to4), ``64:ff9b::10.0.0.1`` (NAT64) and
+    ``::10.0.0.1`` all reach 10.0.0.1, so each must pass the same public-address test.
+    """
+    if address.version == 4:
+        return [address]
+    if address.ipv4_mapped:
+        return [address.ipv4_mapped]
+    found = [address]
+    if address.sixtofour:
+        found.append(address.sixtofour)
+    if address.teredo:
+        found.extend(address.teredo)
+    if address in _NAT64 or (address in _IPV4_COMPATIBLE and int(address) > 1):
+        found.append(ipaddress.ip_address(int(address) & 0xFFFFFFFF))
+    return found
+
+
 def assert_public_host(host: str, port: int = 443) -> None:
     """Raise RetrievalError when ``host`` resolves to a non-public address.
 
@@ -53,8 +77,7 @@ def assert_public_host(host: str, port: int = 443) -> None:
         raise RetrievalError(f"Cannot resolve host {host}: {exc}") from exc
     for info in infos:
         address = ipaddress.ip_address(info[4][0].split("%")[0])
-        mapped = getattr(address, "ipv4_mapped", None)
-        if not (mapped or address).is_global:
+        if not all(candidate.is_global for candidate in _with_embedded_ipv4(address)):
             raise RetrievalError(
                 f"Host {host} resolves to a non-public address ({address}); "
                 f"set \"allow_private_hosts\": true in the config to scan your own network"
@@ -189,9 +212,23 @@ class Retriever:
         limit = self.config.max_response_bytes
         try:
             with self._opener.open(req, timeout=self.config.timeout) as response:
-                raw = response.read(limit + 1)
-                if len(raw) > limit:
-                    raise RetrievalError(f"Response from {safe_url} is larger than {limit} bytes")
+                # The socket timeout is per read, so a server trickling one byte a second would
+                # never trip it: read in pieces against one deadline for the whole body.
+                deadline = time.monotonic() + self.config.timeout
+                chunks, size = [], 0
+                while True:
+                    chunk = response.read1(65536)
+                    if not chunk:
+                        break
+                    chunks.append(chunk)
+                    size += len(chunk)
+                    if size > limit:
+                        raise RetrievalError(f"Response from {safe_url} is larger than {limit} bytes")
+                    if time.monotonic() > deadline:
+                        raise RetrievalError(
+                            f"Response from {safe_url} did not finish within {self.config.timeout:g} seconds"
+                        )
+                raw = b"".join(chunks)
                 charset = response.headers.get_content_charset() or "utf-8"
                 try:
                     content = raw.decode(charset, errors="replace")

@@ -104,6 +104,19 @@ def evaluate_diff_alerts(
             )
         )
 
+    skipped = diff_result.get("extraction_warnings") or []
+    if removed_count and skipped:  # always on: this is about trusting the scan, not a price threshold
+        violations.append(
+            AlertViolation(
+                severity="critical",
+                rule="rows_skipped",
+                message=(
+                    f"{len(skipped)} row(s) could not be read ({skipped[0]}); the {removed_count} "
+                    f"removal(s) may be those rows, not real delistings. Check the page"
+                ),
+            )
+        )
+
     added_count = int(counts.get("added", 0) or 0)
     if rules.max_added_count is not None and added_count >= rules.max_added_count and rules.max_added_count > 0:
         violations.append(

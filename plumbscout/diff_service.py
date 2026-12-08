@@ -11,7 +11,7 @@ from typing import Any, Dict, Iterable, List, Optional
 from .config import PlumbScoutConfig
 from .extraction import Extractor, ValidationError, parse_html_table
 from .retrieval import Retriever
-from .snapshot import SnapshotHistory, _canonical, decimal_str
+from .snapshot import SnapshotHistory, canonical_data, decimal_str
 
 
 _STATUS_RANK = {"changed": 0, "added": 1, "removed": 2}
@@ -29,7 +29,7 @@ def is_currency_field(name: str) -> bool:
     return name == "currency" or name.endswith("_currency")
 
 
-def _record_map(records: List[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
+def _record_map(records: List[Dict[str, Any]], price_fields: Iterable[str] = ()) -> Dict[str, Dict[str, Any]]:
     """Index records by unique_key using canonical data. Last duplicate wins."""
     indexed: Dict[str, Dict[str, Any]] = {}
     for record in records:
@@ -38,11 +38,7 @@ def _record_map(records: List[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
         key = record.get("unique_key", "")
         if not key:
             continue
-        data = record.get("data") or {}
-        if not isinstance(data, dict):
-            data = {}
-        canonical = _canonical(data)
-        indexed[str(key)] = canonical if isinstance(canonical, dict) else {}
+        indexed[str(key)] = canonical_data(record.get("data"), price_fields)
     return indexed
 
 
@@ -90,8 +86,8 @@ def compute_detailed_diff(
     ``snapshot._canonical``.
     """
     price_field_set = set(price_fields or [])
-    previous_map = _record_map(previous_records)
-    current_map = _record_map(current_records)
+    previous_map = _record_map(previous_records, price_field_set)
+    current_map = _record_map(current_records, price_field_set)
 
     added = sorted(key for key in current_map if key not in previous_map)
     removed = sorted(key for key in previous_map if key not in current_map)
@@ -274,6 +270,8 @@ def export_diff_text(diff_result: Dict[str, Any], price_fields: Optional[Iterabl
             data = current if status == "added" else previous
             detail = ", ".join(f"{name}={show(name, value)}" for name, value in sorted(data.items()))
         lines.append(f"  {status.upper():<8} {str(row.get('unique_key', '')):<{width}}  {detail}")
+    for warning in diff_result.get("extraction_warnings") or []:
+        lines.append(f"  WARNING  {warning}")
     return "\n".join(lines) + "\n"
 
 
@@ -481,6 +479,12 @@ def run_scan_workflow(
         previous_records,
         price_fields=config.extraction.price_fields,
     )
+    # Stable section headings are normal. More skipped rows than last time means rows that
+    # used to parse no longer do: that travels with the diff, so a removal is never
+    # reported without saying the product may simply be unreadable.
+    skipped = [w for w in warnings if "section heading" in w]
+    before = latest.get("skipped_rows", 0) if isinstance(latest, dict) else len(skipped)
+    diff_result["extraction_warnings"] = skipped if len(skipped) > before else []
     removed = diff_result["counts"]["removed"]
     known = len(_record_map(previous_records))
     if known and not allow_mass_removal and removed > known * MASS_REMOVAL_FRACTION:
@@ -493,7 +497,7 @@ def run_scan_workflow(
         )
     snapshot_id = None
     if save:
-        snapshot_id = history.save_snapshot(records)
+        snapshot_id = history.save_snapshot(records, skipped_rows=len(skipped))
     return {
         "source": source,
         "from_cache": from_cache,
@@ -535,6 +539,7 @@ def config_to_dict(config: PlumbScoutConfig) -> Dict[str, Any]:
         "price_fields": sorted(config.extraction.price_fields),
         "unique_key_fields": sorted(config.extraction.unique_key_fields),
         "column_indexes": dict(config.extraction.column_indexes),
+        "decimal_separator": config.extraction.decimal_separator,
         "allowlist": sorted(config.retrieval.allowlist),
         "max_redirects": config.retrieval.max_redirects,
         "pacing_delay": config.retrieval.pacing_delay,

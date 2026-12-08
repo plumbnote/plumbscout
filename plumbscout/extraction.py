@@ -27,8 +27,9 @@ class TableHTMLParser(HTMLParser):
 
     def __init__(self):
         super().__init__()
-        self._in_table = False
-        self._in_tbody = False
+        # Only top-level tables hold catalogue rows. A table nested in a cell (a "SALE" badge,
+        # a layout table) is ignored, and its </table> must not end the outer one.
+        self._depth = 0
         self._in_tr = False
         self._in_cell = False
         self._in_thead = False
@@ -37,24 +38,39 @@ class TableHTMLParser(HTMLParser):
         self._current_cell: List[str] = []
         self._rows: List[List[str]] = []
 
+    # HTML lets authors omit </td>, </tr> and </thead>; the next tag closes them.
+    def _close_cell(self) -> None:
+        if self._in_cell:
+            self._in_cell = False
+            self._current_row.append("".join(self._current_cell).strip())
+
+    def _close_row(self) -> None:
+        self._close_cell()
+        if self._in_tr:
+            self._in_tr = False
+            is_header = self._in_thead or not self._row_has_td
+            if self._current_row and not is_header:
+                self._rows.append(self._current_row)
+
     # ------------------------------------------------------------------
     # Tag handling
     # ------------------------------------------------------------------
     def handle_starttag(self, tag: str, attrs):  # type: ignore[override]
         tag = tag.lower()
         if tag == "table":
-            self._in_table = True
-        elif tag == "tbody" and self._in_table:
-            self._in_tbody = True
-        elif tag == "thead" and self._in_table:
-            self._in_thead = True
-        elif tag == "tfoot" and self._in_table:
-            pass
-        elif tag == "tr" and self._in_table:
+            self._depth += 1
+        elif self._depth != 1:
+            return
+        elif tag in ("thead", "tbody", "tfoot"):
+            self._close_row()
+            self._in_thead = tag == "thead"
+        elif tag == "tr":
+            self._close_row()
             self._in_tr = True
             self._row_has_td = False
             self._current_row = []
         elif tag in ("td", "th") and self._in_tr:
+            self._close_cell()
             if tag == "td":
                 self._row_has_td = True
             self._in_cell = True
@@ -63,26 +79,31 @@ class TableHTMLParser(HTMLParser):
     def handle_endtag(self, tag: str):  # type: ignore[override]
         tag = tag.lower()
         if tag == "table":
-            self._in_table = False
-        elif tag == "tbody":
-            self._in_tbody = False
-        elif tag == "thead":
+            if self._depth == 1:
+                self._close_row()
+                self._in_thead = False
+            self._depth = max(0, self._depth - 1)
+        elif self._depth != 1:
+            return
+        elif tag in ("thead", "tbody", "tfoot"):
+            self._close_row()
             self._in_thead = False
-        elif tag == "tr" and self._in_tr:
-            self._in_tr = False
-            is_header = self._in_thead or not self._row_has_td
-            if self._current_row and not is_header:
-                self._rows.append(self._current_row)
-        elif tag in ("td", "th") and self._in_cell:
-            self._in_cell = False
-            cell_text = "".join(self._current_cell).strip()
-            self._current_row.append(cell_text)
+        elif tag == "tr":
+            self._close_row()
+        elif tag in ("td", "th"):
+            self._close_cell()
+
+    def close(self) -> None:  # page cut off mid-table: keep the rows that are complete
+        super().close()
+        if self._in_cell:  # a half-received cell is not data
+            self._in_cell = self._in_tr = False
+        self._close_row()
 
     # ------------------------------------------------------------------
     # Data handling
     # ------------------------------------------------------------------
     def handle_data(self, data: str):  # type: ignore[override]
-        if self._in_cell:
+        if self._in_cell and self._depth == 1:
             self._current_cell.append(data)
 
 
@@ -90,6 +111,7 @@ def parse_html_table(html: str) -> List[List[str]]:
     """Parse an HTML table string and return a list of rows (list of cell texts)."""
     parser = TableHTMLParser()
     parser.feed(html)
+    parser.close()
     return parser._rows
 
 
@@ -101,28 +123,53 @@ _CURRENCY_SYMBOLS = {"€": "EUR", "$": "USD", "£": "GBP", "¥": "JPY", "₹": 
 _PRICE_RE = re.compile(r"^(?P<pre>[^\d+\-.,]*)(?P<num>[+\-]?[\d.,' \u00a0\u202f]*\d)(?P<post>[^\d]*)$")
 
 
-def parse_price(text: str) -> "tuple[Decimal, Optional[str]]":
+# ISO 4217 codes in circulation. Anything else next to a number ("12.50 net", "9 pcs") is not a price.
+_ISO_4217 = frozenset(
+    "AED AFN ALL AMD ANG AOA ARS AUD AWG AZN BAM BBD BDT BGN BHD BIF BMD BND BOB BRL BSD BTN BWP BYN BZD "
+    "CAD CDF CHF CLP CNY COP CRC CUP CVE CZK DJF DKK DOP DZD EGP ERN ETB EUR FJD FKP GBP GEL GHS GIP GMD "
+    "GNF GTQ GYD HKD HNL HTG HUF IDR ILS INR IQD IRR ISK JMD JOD JPY KES KGS KHR KMF KPW KRW KWD KYD KZT "
+    "LAK LBP LKR LRD LSL LYD MAD MDL MGA MKD MMK MNT MOP MRU MUR MVR MWK MXN MYR MZN NAD NGN NIO NOK NPR "
+    "NZD OMR PAB PEN PGK PHP PKR PLN PYG QAR RON RSD RUB RWF SAR SBD SCR SDG SEK SGD SHP SLE SOS SRD SSP "
+    "STN SVC SYP SZL THB TJS TMT TND TOP TRY TTD TWD TZS UAH UGX USD UYU UZS VES VND VUV WST XAF XCD XOF "
+    "XPF YER ZAR ZMW ZWL".split()
+)
+
+
+def parse_price(text: str, decimal_separator: Optional[str] = None) -> "tuple[Decimal, Optional[str]]":
     """Parse a catalogue price cell into ``(amount, currency)``.
 
-    Accepts a currency symbol or 3-letter code before or after the number
-    (``€24.00``, ``24,00 EUR``, ``USD 1,299.50``) and both decimal conventions.
-    When ``,`` and ``.`` both appear the last one is the decimal separator. A
-    lone separator followed by exactly three digits is a thousands separator
-    (``1,299`` is 1299); otherwise it is the decimal separator (``12,5`` is 12.5).
-    Raises ``ValueError`` when the cell is not a single unambiguous number.
+    Accepts a known currency symbol or ISO 4217 code before or after the number
+    (``€24.00``, ``24,00 EUR``, ``USD 1,299.50``).
+
+    With ``decimal_separator`` set to ``","`` or ``"."`` there is no guessing:
+    the other character only groups thousands (``"1.049"`` with ``","`` is 1049).
+
+    Without it the separator is inferred. When ``,`` and ``.`` both appear the
+    last one is the decimal separator. A lone comma followed by exactly three
+    digits groups thousands unless the integer part is zero (``1,299`` is 1299,
+    ``0,125`` is 0.125). A lone dot is always a decimal point, so the German
+    ``1.049`` is read as 1.049: set ``decimal_separator`` for such catalogues.
+
+    Raises ``ValueError`` when the cell is not a single number.
     """
     match = _PRICE_RE.match(text.strip())
     if not match:
         raise ValueError(f"not a price: {text!r}")
     number = re.sub(r"[' \u00a0\u202f]", "", match.group("num"))
     last_comma, last_dot = number.rfind(","), number.rfind(".")
-    if last_comma >= 0 and last_dot >= 0:
+    if decimal_separator in (",", "."):
+        whole = number.split(decimal_separator)[0].lstrip("+-")
+        # The other character may only group thousands: "1.049" yes, "12.50" no.
+        if number.count(decimal_separator) > 1 or not re.fullmatch(r"\d+|\d{1,3}([.,]\d{3})+", whole):
+            raise ValueError(f"not a price: {text!r}")
+        decimal_sep = decimal_separator if decimal_separator in number else ""
+    elif last_comma >= 0 and last_dot >= 0:
         decimal_sep = "," if last_comma > last_dot else "."
     elif last_comma >= 0 or last_dot >= 0:
         sep = "," if last_comma >= 0 else "."
-        tail = number[number.rfind(sep) + 1:]
-        # "1.299.000" / "1,299" are grouped thousands; a plain "24.000" stays a decimal.
-        grouped = number.count(sep) > 1 or (sep == "," and len(tail) == 3)
+        head, _, tail = number.rpartition(sep)
+        # "1.299.000" / "1,299" are grouped thousands; "0,125" and a plain "24.000" are decimals.
+        grouped = number.count(sep) > 1 or (sep == "," and len(tail) == 3 and head.lstrip("+-0") != "")
         decimal_sep = "" if grouped else sep
     else:
         decimal_sep = ""
@@ -142,7 +189,7 @@ def parse_price(text: str) -> "tuple[Decimal, Optional[str]]":
         code = label.upper().rstrip(".")
         if label in _CURRENCY_SYMBOLS:
             currency = _CURRENCY_SYMBOLS[label]
-        elif re.fullmatch(r"[A-Z]{3}", code):
+        elif code in _ISO_4217:
             currency = code
         else:
             raise ValueError(f"not a price: {text!r}")
@@ -342,7 +389,7 @@ class Extractor:
             currency: Optional[str] = None
             try:
                 if is_price:
-                    dec, currency = parse_price(value)
+                    dec, currency = parse_price(value, self.config.decimal_separator)
                 else:
                     dec = Decimal(value.strip())
             except (InvalidOperation, ValueError):
