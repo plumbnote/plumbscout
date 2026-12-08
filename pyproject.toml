@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "plumbscout"
-version = "1.2.0"
+dynamic = ["version"]  # single source: plumbscout/__init__.py
 description = "Watch supplier price lists and catch every price change: native Qt 6 desktop app + CLI for HTML table extraction, snapshots, diffs, alerts and scheduled scans"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -25,7 +25,7 @@ keywords = [
     "desktop-app",
 ]
 classifiers = [
-    "Development Status :: 5 - Production/Stable",
+    "Development Status :: 4 - Beta",
     "Environment :: Console",
     "Environment :: X11 Applications :: Qt",
     "Environment :: Win32 (MS Windows)",
@@ -64,10 +64,14 @@ dev = [
 
 [project.scripts]
 plumbscout = "plumbscout.cli:main"
-plumbscout-gui = "plumbscout.gui:main"
 
+# GUI scripts open no console window on Windows. plumbscout-desktop is kept for existing shortcuts.
 [project.gui-scripts]
+plumbscout-gui = "plumbscout.gui:main"
 plumbscout-desktop = "plumbscout.gui:main"
+
+[tool.setuptools.dynamic]
+version = {attr = "plumbscout.__version__"}
 
 [tool.setuptools.packages.find]
 include = ["plumbscout*"]
