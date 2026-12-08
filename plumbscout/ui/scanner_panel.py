@@ -24,7 +24,14 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..config import ConfigValidationError, ExtractionConfig, PlumbScoutConfig, create_default_config
+from ..config import (
+    ConfigValidationError,
+    ExtractionConfig,
+    PlumbScoutConfig,
+    config_to_dict,
+    create_default_config,
+    normalize_host,
+)
 from ..diff_service import run_scan_workflow
 from ..retrieval import Retriever
 
@@ -114,7 +121,7 @@ class ScannerPanelWidget(QWidget):
 
         opts_row = QHBoxLayout()
         self.spin_max_redirects = QSpinBox(self)
-        self.spin_max_redirects.setRange(0, 50)
+        self.spin_max_redirects.setRange(0, 20)
         self.spin_pacing = QDoubleSpinBox(self)
         self.spin_pacing.setRange(0.0, 3600.0)
         self.spin_pacing.setDecimals(2)
@@ -141,11 +148,20 @@ class ScannerPanelWidget(QWidget):
         dir_row.addWidget(self.btn_pick_history)
         root.addLayout(dir_row)
 
+        for widget, name in (
+            (self.source_edit, "Source path or URL"),
+            (self.allowlist, "Allowlisted domains"),
+            (self.spin_max_redirects, "Maximum redirects"),
+            (self.spin_pacing, "Pacing delay in seconds"),
+            (self.cache_edit, "Cache folder"),
+            (self.history_edit, "History folder"),
+        ):
+            widget.setAccessibleName(name)
+
         flags_row = QHBoxLayout()
-        self.chk_offline = QCheckBox("Offline Mode", self)
-        self.chk_refresh = QCheckBox("Refresh (bypass cache)", self)
+        # Scans always fetch the live page; the disk cache only serves Offline Mode.
+        self.chk_offline = QCheckBox("Offline Mode (use cached copy)", self)
         flags_row.addWidget(self.chk_offline)
-        flags_row.addWidget(self.chk_refresh)
         self.chk_allow_mass_removal = QCheckBox("Accept mass removal", self)
         self.chk_allow_mass_removal.setToolTip(
             "A scan that loses more than half of the known products is rejected as a broken page.\n"
@@ -234,7 +250,7 @@ class ScannerPanelWidget(QWidget):
         stamp = datetime.now().strftime("%H:%M")
         self.auto_scan_status.setText(f"(last run {stamp}, every {self.spin_auto_minutes.value()} min)")
         # A scheduled scan must read the live page, never the disk cache.
-        if self.start_scan_async(save=True, force_refresh=True):
+        if self.start_scan_async(save=True):
             self._last_scan_was_scheduled = True
 
     def set_config(self, cfg: PlumbScoutConfig) -> None:
@@ -270,8 +286,14 @@ class ScannerPanelWidget(QWidget):
             "cache_dir": self.cache_edit.text().strip(),
             "history_dir": self.history_edit.text().strip(),
             "offline": self.chk_offline.isChecked(),
-            "refresh": self.chk_refresh.isChecked(),
         }
+
+    def _config_with(self, settings: Dict[str, Any]) -> PlumbScoutConfig:
+        """The current config with this tab's retrieval and history settings applied."""
+        flat = config_to_dict(self._config)
+        for key in ("allowlist", "max_redirects", "pacing_delay", "cache_dir", "history_dir"):
+            flat[key] = settings[key]
+        return PlumbScoutConfig.from_dict(flat)
 
     def set_source(self, source: str) -> None:
         """Set scan source path or URL without opening dialogs."""
@@ -281,7 +303,7 @@ class ScannerPanelWidget(QWidget):
         self.btn_scan_save.setEnabled(not scanning)
         self.btn_dry_run.setEnabled(not scanning)
 
-    def start_scan_async(self, save: bool = True, force_refresh: bool = False) -> bool:
+    def start_scan_async(self, save: bool = True) -> bool:
         """Start the scan workflow on a background QThread; returns True if launched."""
         if self._active_worker is not None and self._active_worker.isRunning():
             self._log("Scan already in progress.")
@@ -293,25 +315,8 @@ class ScannerPanelWidget(QWidget):
             return False
 
         settings = self.get_retrieval_and_snapshot_settings()
-        flat = {
-            "schema": dict(self._config.extraction.schema),
-            "required_fields": sorted(self._config.extraction.required_fields),
-            "price_fields": sorted(self._config.extraction.price_fields),
-            "unique_key_fields": sorted(self._config.extraction.unique_key_fields),
-            "column_indexes": dict(self._config.extraction.column_indexes),
-            "decimal_separator": self._config.extraction.decimal_separator,
-            "allowlist": settings["allowlist"],
-            "max_redirects": settings["max_redirects"],
-            "pacing_delay": settings["pacing_delay"],
-            **self._config.retrieval.limits(),
-            "cache_dir": settings["cache_dir"],
-            "history_dir": settings["history_dir"],
-            "export_formats": sorted(self._config.snapshot.export_formats),
-            "deterministic_reporting": self._config.snapshot.deterministic_reporting,
-        }
-
         try:
-            cfg = PlumbScoutConfig.from_dict(flat)
+            cfg = self._config_with(settings)
         except ConfigValidationError as exc:
             self._log(f"Scan aborted: {exc}")
             return False
@@ -327,7 +332,7 @@ class ScannerPanelWidget(QWidget):
             source,
             cfg,
             offline=settings["offline"],
-            refresh=settings["refresh"] or (force_refresh and not settings["offline"]),
+            refresh=not settings["offline"],  # a manual scan must not save stale cached content
             save=save,
             allow_mass_removal=self.chk_allow_mass_removal.isChecked(),
             parent=None,
@@ -416,23 +421,8 @@ class ScannerPanelWidget(QWidget):
         if not cache_dir:
             self._log("Clear cache skipped: no cache directory configured.")
             return 0
-        flat = {
-            "schema": dict(self._config.extraction.schema),
-            "required_fields": sorted(self._config.extraction.required_fields),
-            "price_fields": sorted(self._config.extraction.price_fields),
-            "unique_key_fields": sorted(self._config.extraction.unique_key_fields),
-            "column_indexes": dict(self._config.extraction.column_indexes),
-            "decimal_separator": self._config.extraction.decimal_separator,
-            "allowlist": settings["allowlist"],
-            "max_redirects": settings["max_redirects"],
-            "pacing_delay": settings["pacing_delay"],
-            "cache_dir": cache_dir,
-            "history_dir": settings["history_dir"],
-            "export_formats": sorted(self._config.snapshot.export_formats),
-            "deterministic_reporting": self._config.snapshot.deterministic_reporting,
-        }
         try:
-            cfg = PlumbScoutConfig.from_dict(flat)
+            cfg = self._config_with(settings)
             removed = Retriever(cfg.retrieval).clear_cache()
             self._log(f"Cache cleared ({removed} cache file(s) removed from {cache_dir}).")
             return removed
@@ -467,10 +457,21 @@ class ScannerPanelWidget(QWidget):
         if path:
             self.set_source(path)
 
+    def add_domain(self, text: str) -> Optional[str]:
+        """Add a domain typed or pasted by the user (a URL is fine); returns the stored host or None."""
+        host = normalize_host(text)
+        if not host:
+            self._log(f"Not a domain name: {text.strip()!r}")
+            return None
+        existing = {self.allowlist.item(i).text() for i in range(self.allowlist.count())}
+        if host not in existing:
+            self.allowlist.addItem(host)
+        return host
+
     def _on_add_domain(self) -> None:
-        domain, ok = QInputDialog.getText(self, "Add Allowlist Domain", "Domain:")
+        domain, ok = QInputDialog.getText(self, "Add Allowlist Domain", "Domain (e.g. supplier.example.com):")
         if ok and domain.strip():
-            self.allowlist.addItem(domain.strip())
+            self.add_domain(domain)
 
     def _on_remove_domain(self) -> None:
         row = self.allowlist.currentRow()

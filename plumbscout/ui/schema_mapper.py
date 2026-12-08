@@ -25,8 +25,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..config import ConfigValidationError, PlumbScoutConfig, create_default_config, read_config_json
-from ..diff_service import preview_html_table
+from ..config import ConfigValidationError, PlumbScoutConfig, config_to_dict, create_default_config, load_config
+from ..diff_service import decode_html, preview_html_table
 from ..extraction import Extractor, ValidationError
 from ..templates import SelectorTemplate
 from .template_gallery import TemplateGalleryDialog
@@ -67,6 +67,7 @@ class SchemaMapperWidget(QWidget):
     configChanged = Signal(object)
     fullConfigLoaded = Signal(object)
     htmlLoaded = Signal(str)
+    demoRequested = Signal()  # the main window owns the one demo loader
 
     _TYPE_OPTIONS = ("str", "int", "float", "decimal")
     _SCHEMA_HEADERS = (
@@ -99,7 +100,7 @@ class SchemaMapperWidget(QWidget):
         btn_row = QHBoxLayout()
         self.btn_load_html = QPushButton("Load HTML File", self)
         self.btn_load_demo = QPushButton("Load Demo", self)
-        self.btn_templates = QPushButton("Template Gallery…", self)
+        self.btn_templates = QPushButton("Column Layouts…", self)
         self.btn_load_config = QPushButton("Load Config JSON", self)
         self.btn_save_config = QPushButton("Save Config JSON", self)
         btn_row.addWidget(self.btn_load_html)
@@ -119,6 +120,17 @@ class SchemaMapperWidget(QWidget):
         inspect_row = QHBoxLayout()
         self.btn_inspect = QPushButton("Inspect Table", self)
         inspect_row.addWidget(self.btn_inspect)
+        inspect_row.addSpacing(16)
+        # Without it "1.049" is read as 1.049; a German list means 1049.
+        self.decimal_combo = QComboBox(self)
+        self.decimal_combo.addItem("Detect per cell", None)
+        self.decimal_combo.addItem("Comma (1.049,50)", ",")
+        self.decimal_combo.addItem("Dot (1,049.50)", ".")
+        self.decimal_combo.setAccessibleName("Decimal separator for prices")
+        decimal_label = QLabel("Decimal separator:", self)
+        decimal_label.setBuddy(self.decimal_combo)
+        inspect_row.addWidget(decimal_label)
+        inspect_row.addWidget(self.decimal_combo)
         inspect_row.addStretch(1)
         root.addLayout(inspect_row)
 
@@ -177,7 +189,8 @@ class SchemaMapperWidget(QWidget):
         root.addWidget(self.main_splitter, 1)
 
         self.btn_load_html.clicked.connect(self._on_load_html_clicked)
-        self.btn_load_demo.clicked.connect(self._on_load_demo_clicked)
+        self.btn_load_demo.clicked.connect(self.demoRequested.emit)
+        self.decimal_combo.currentIndexChanged.connect(self._emit_config_changed)
         self.btn_templates.clicked.connect(self._on_open_template_gallery)
         self.btn_load_config.clicked.connect(self._on_load_config_clicked)
         self.btn_save_config.clicked.connect(self._on_save_config_clicked)
@@ -312,13 +325,15 @@ class SchemaMapperWidget(QWidget):
         self.htmlLoaded.emit(html)
 
     def load_html_file(self, path: str) -> bool:
-        """Read UTF-8 HTML from disk into the editor (no file dialogs)."""
+        """Read a saved page from disk into the editor (no file dialogs); non-UTF-8 pages are decoded too."""
         try:
-            text = Path(path).read_text(encoding="utf-8")
-        except (UnicodeDecodeError, OSError) as exc:
+            text, warning = decode_html(Path(path).read_bytes())
+        except OSError as exc:
             self.validation_label.setText(f"Validation: failed to load HTML — {exc}")
             return False
         self.load_html_text(text)
+        if warning:
+            self.validation_label.setText(f"Validation: {warning}")
         return True
 
     def run_preview(self) -> List[Dict[str, Any]]:
@@ -332,33 +347,29 @@ class SchemaMapperWidget(QWidget):
             merged_cfg = self._config_provider()
             self._base_config = merged_cfg
         data = self._merge_flat_config(self._extraction_flat_dict())
+        # Folders inside the config's own folder are written relative, as load_config reads them.
+        base = Path(path).resolve().parent
+        for key in ("history_dir", "cache_dir"):
+            if data.get(key):
+                try:
+                    data[key] = Path(data[key]).resolve().relative_to(base).as_posix()
+                except ValueError:
+                    pass  # outside the config folder: keep the absolute path
         Path(path).write_text(json.dumps(data, indent=2), encoding="utf-8")
 
     def load_config_from_file(self, path: str) -> None:
         """Load flat JSON config from path (no dialogs)."""
-        data = read_config_json(path)
-        cfg = PlumbScoutConfig.from_dict(data)
+        cfg = load_config(path)
         self.set_config(cfg)
         self.fullConfigLoaded.emit(cfg)
 
+    def set_base_config(self, cfg: PlumbScoutConfig) -> None:
+        """Replace the non-schema settings (retrieval, history, alerts...) kept for saving."""
+        self._base_config = cfg
+
     def _merge_flat_config(self, extraction_part: Dict[str, Any]) -> Dict[str, Any]:
-        base = self._base_config
-        return {
-            "schema": extraction_part["schema"],
-            "required_fields": extraction_part["required_fields"],
-            "price_fields": extraction_part["price_fields"],
-            "unique_key_fields": extraction_part["unique_key_fields"],
-            "column_indexes": extraction_part["column_indexes"],
-            "decimal_separator": base.extraction.decimal_separator,
-            "allowlist": sorted(base.retrieval.allowlist),
-            "max_redirects": base.retrieval.max_redirects,
-            "pacing_delay": base.retrieval.pacing_delay,
-            **base.retrieval.limits(),
-            "cache_dir": str(base.retrieval.cache_dir or ""),
-            "history_dir": str(base.snapshot.history_dir),
-            "export_formats": sorted(base.snapshot.export_formats),
-            "deterministic_reporting": base.snapshot.deterministic_reporting,
-        }
+        """The base config (every key it was loaded with, ``alerts`` included) with this table's schema."""
+        return {**config_to_dict(self._base_config), **extraction_part}
 
     def _extraction_flat_dict(self) -> Dict[str, Any]:
         schema: Dict[str, str] = {}
@@ -391,12 +402,16 @@ class SchemaMapperWidget(QWidget):
             "price_fields": sorted(price_fields),
             "unique_key_fields": sorted(unique_key_fields) or sorted(schema.keys())[:1],
             "column_indexes": column_indexes,
+            "decimal_separator": self.decimal_combo.currentData(),
         }
 
     def _populate_schema_table(self, cfg: PlumbScoutConfig) -> None:
         self.schema_table.blockSignals(True)
         self.schema_table.setRowCount(0)
         ext = cfg.extraction
+        self.decimal_combo.blockSignals(True)
+        self.decimal_combo.setCurrentIndex(max(0, self.decimal_combo.findData(ext.decimal_separator)))
+        self.decimal_combo.blockSignals(False)
         for idx, field_name in enumerate(ext.schema.keys()):
             self._append_schema_row(
                 field_name,
@@ -573,23 +588,6 @@ class SchemaMapperWidget(QWidget):
         )
         if path:
             self.load_html_file(path)
-
-    def _on_load_demo_clicked(self) -> None:
-        repo = Path(__file__).resolve().parents[2]
-        example_html = repo / "example" / "catalogue.html"
-        example_cfg = repo / "example" / "plumbscout.example.json"
-        if example_cfg.is_file():
-            try:
-                self.load_config_from_file(str(example_cfg))
-            except (OSError, ValueError, ConfigValidationError, json.JSONDecodeError):
-                pass
-        if example_html.is_file():
-            self.load_html_file(str(example_html))
-        else:
-            self.load_html_text(
-                "<table><tr><td>P-14</td><td>24.00</td></tr>"
-                "<tr><td>P-20</td><td>32.50</td></tr></table>"
-            )
 
     def _on_load_config_clicked(self) -> None:
         path, _ = QFileDialog.getOpenFileName(

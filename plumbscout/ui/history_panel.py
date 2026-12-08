@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..config import PlumbScoutConfig, create_default_config
+from ..config import PlumbScoutConfig, config_to_dict, create_default_config
 from ..diff_service import compare_snapshots_by_id
 from ..snapshot import SnapshotHistory
 
@@ -93,22 +93,7 @@ class HistoryPanelWidget(QWidget):
     def set_history_dir(self, path) -> None:
         """Point history storage at path and refresh the listing."""
         self._history_dir = Path(path)
-        flat = {
-            "schema": dict(self._config.extraction.schema),
-            "required_fields": sorted(self._config.extraction.required_fields),
-            "price_fields": sorted(self._config.extraction.price_fields),
-            "unique_key_fields": sorted(self._config.extraction.unique_key_fields),
-            "column_indexes": dict(self._config.extraction.column_indexes),
-            "decimal_separator": self._config.extraction.decimal_separator,
-            "allowlist": sorted(self._config.retrieval.allowlist),
-            "max_redirects": self._config.retrieval.max_redirects,
-            "pacing_delay": self._config.retrieval.pacing_delay,
-            "cache_dir": str(self._config.retrieval.cache_dir or ""),
-            "history_dir": str(self._history_dir),
-            "export_formats": sorted(self._config.snapshot.export_formats),
-            "deterministic_reporting": self._config.snapshot.deterministic_reporting,
-        }
-        self._config = PlumbScoutConfig.from_dict(flat)
+        self._config = PlumbScoutConfig.from_dict({**config_to_dict(self._config), "history_dir": str(self._history_dir)})
 
     def refresh_history(self) -> None:
         """Reload snapshot metadata from the history directory."""

@@ -32,7 +32,7 @@ from ..diff_service import (
     export_diff_json,
     export_diff_markdown,
 )
-from .theme import COLOR_ADDED, COLOR_CHANGED, COLOR_REMOVED
+from .theme import status_color
 
 
 class DiffPanelWidget(QWidget):
@@ -207,12 +207,12 @@ class DiffPanelWidget(QWidget):
             return []
         if not self._alerts:
             self.alert_banner.setText("Alerts: 0 threshold violations")
-            self.alert_banner.setStyleSheet(f"color: {COLOR_ADDED}; font-weight: bold;")
+            self.alert_banner.setStyleSheet(f"color: {status_color('added')}; font-weight: bold;")
             self.alert_banner.setToolTip("")
             return []
 
         has_critical = any(v.severity == "critical" for v in self._alerts)
-        color = COLOR_REMOVED if has_critical else COLOR_CHANGED
+        color = status_color("removed" if has_critical else "changed")
         preview = "; ".join(v.message for v in self._alerts[:2])
         extra = f" (+{len(self._alerts) - 2} more)" if len(self._alerts) > 2 else ""
         self.alert_banner.setText(f"Alerts: {len(self._alerts)} violation(s) — {preview}{extra}")
@@ -290,14 +290,8 @@ class DiffPanelWidget(QWidget):
 
     @staticmethod
     def _status_color(status: str) -> Optional[QColor]:
-        key = status.lower()
-        if key == "added":
-            return QColor(COLOR_ADDED)
-        if key == "changed":
-            return QColor(COLOR_CHANGED)
-        if key == "removed":
-            return QColor(COLOR_REMOVED)
-        return None
+        color = status_color(status)
+        return QColor(color) if color else None
 
     @staticmethod
     def _normalize_row(row: Dict[str, Any]) -> Dict[str, Any]:

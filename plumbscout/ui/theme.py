@@ -11,6 +11,18 @@ ACCENT_GOLD_DARK = "#8A7B20"
 COLOR_ADDED = "#16A34A"
 COLOR_CHANGED = "#D97706"
 COLOR_REMOVED = "#DC2626"
+# Status text colours with at least 4.5:1 contrast (WCAG AA) on each theme's table backgrounds.
+STATUS_COLORS = {
+    "dark": {"added": "#4ADE80", "changed": "#FBBF24", "removed": "#F87171"},
+    "light": {"added": "#15803D", "changed": "#B45309", "removed": "#B91C1C"},
+}
+
+
+def status_color(status: str) -> "str | None":
+    """Readable colour for an added/changed/removed status in the active theme."""
+    app = QApplication.instance()
+    dark = app is None or app.palette().color(QPalette.ColorRole.Base).lightness() < 128
+    return STATUS_COLORS["dark" if dark else "light"].get(status.lower())
 
 _PLUMBSCOUT_DARK_QSS = f"""
 QWidget {{
@@ -138,15 +150,15 @@ QMenu::item:selected {{
     background: #4a4428;
 }}
 QLabel#kpiAdded {{
-    color: {COLOR_ADDED};
+    color: {STATUS_COLORS['dark']['added']};
     font-weight: bold;
 }}
 QLabel#kpiChanged {{
-    color: {COLOR_CHANGED};
+    color: {STATUS_COLORS['dark']['changed']};
     font-weight: bold;
 }}
 QLabel#kpiRemoved {{
-    color: {COLOR_REMOVED};
+    color: {STATUS_COLORS['dark']['removed']};
     font-weight: bold;
 }}
 QLabel#kpiTotal {{
@@ -283,15 +295,15 @@ QMenu::item:selected {{
     background: #f2ecc4;
 }}
 QLabel#kpiAdded {{
-    color: {COLOR_ADDED};
+    color: {STATUS_COLORS['light']['added']};
     font-weight: bold;
 }}
 QLabel#kpiChanged {{
-    color: {COLOR_CHANGED};
+    color: {STATUS_COLORS['light']['changed']};
     font-weight: bold;
 }}
 QLabel#kpiRemoved {{
-    color: {COLOR_REMOVED};
+    color: {STATUS_COLORS['light']['removed']};
     font-weight: bold;
 }}
 QLabel#kpiTotal {{

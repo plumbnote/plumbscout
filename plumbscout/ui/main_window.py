@@ -24,7 +24,7 @@ from PySide6.QtWidgets import (
 
 from .. import __version__
 from ..alerts import AlertRules
-from ..config import ConfigValidationError, PlumbScoutConfig, create_default_config
+from ..config import ConfigValidationError, PlumbScoutConfig, config_to_dict, create_default_config, load_config
 from ..providers import load_theme_preference, sync_provider_summary
 from .command_palette import CommandEntry, CommandPaletteDialog
 from .diff_panel import DiffPanelWidget
@@ -87,10 +87,14 @@ class PlumbScoutMainWindow(QMainWindow):
         self.diff_panel = DiffPanelWidget(self)
         self.history_panel = HistoryPanelWidget(self)
 
-        self.tabs.addTab(self.schema_mapper, "1. Schema Mapper")
-        self.tabs.addTab(self.scanner_panel, "2. Allowlist && Cache Scanner")
-        self.tabs.addTab(self.diff_panel, "3. Price Diff Table")
-        self.tabs.addTab(self.history_panel, "4. Snapshot History && Export")
+        # Short titles so all four fit at the default window width without scroll arrows.
+        self.tabs.addTab(self.schema_mapper, "1. Schema")
+        self.tabs.addTab(self.scanner_panel, "2. Scanner")
+        self.tabs.addTab(self.diff_panel, "3. Price Diff")
+        self.tabs.addTab(self.history_panel, "4. History")
+        for i, name in enumerate(("Schema Mapper", "Allowlist and Cache Scanner",
+                                  "Price Diff Table", "Snapshot History and Export")):
+            self.tabs.setTabToolTip(i, name)
 
         layout.addWidget(self.tabs)
         self.setCentralWidget(central)
@@ -153,7 +157,7 @@ class PlumbScoutMainWindow(QMainWindow):
 
         edit_menu.addSeparator()
 
-        self.action_template_gallery = QAction("Selector &Template Gallery...", self)
+        self.action_template_gallery = QAction("Column Layout &Templates...", self)
         self.action_template_gallery.triggered.connect(self.open_template_gallery)
         edit_menu.addAction(self.action_template_gallery)
 
@@ -210,6 +214,7 @@ class PlumbScoutMainWindow(QMainWindow):
         self.schema_mapper.set_config_provider(self._build_merged_config)
         self.schema_mapper.configChanged.connect(self._on_schema_config_changed)
         self.schema_mapper.fullConfigLoaded.connect(self.apply_config)
+        self.schema_mapper.demoRequested.connect(self.load_demo_example)
         self.scanner_panel.scanCompleted.connect(self._on_scan_completed)
         self.history_panel.compareRequested.connect(self._on_history_compare_requested)
 
@@ -255,38 +260,31 @@ class PlumbScoutMainWindow(QMainWindow):
 
     def load_config_file(self, path: str | Path) -> PlumbScoutConfig:
         """Load configuration from a JSON file and apply it to all panels."""
-        data = json.loads(Path(path).read_text(encoding="utf-8"))
-        cfg = PlumbScoutConfig.from_dict(data)
+        cfg = load_config(path)
         self.apply_config(cfg)
         self.set_status(f"Loaded configuration: {Path(path).name}")
         return cfg
 
     def load_demo_example(self) -> None:
-        """Load the bundled example/catalogue.html and example config into the UI."""
-        repo_root = Path(__file__).resolve().parents[2]
-        example_html = repo_root / "example" / "catalogue.html"
-        example_cfg = repo_root / "example" / "plumbscout.example.json"
+        """Load the demo catalogue and its config (generated from the package, so pip installs have it)."""
+        import tempfile
 
-        if example_cfg.exists():
-            try:
-                self.load_config_file(example_cfg)
-            except (OSError, ValueError, ConfigValidationError):
-                pass
-        if example_html.exists():
-            self.schema_mapper.load_html_file(str(example_html))
-            self.scanner_panel.set_source(str(example_html))
-            self.schema_mapper.run_preview()
-            self.set_status(f"Loaded demo catalogue: {example_html.name}")
-        else:
-            demo_html = (
-                "<table>"
-                "<tr><td>P-14</td><td>24.00</td></tr>"
-                "<tr><td>P-20</td><td>32.50</td></tr>"
-                "</table>"
-            )
-            self.schema_mapper.load_html_text(demo_html)
-            self.schema_mapper.run_preview()
-            self.set_status("Loaded built-in demo HTML table.")
+        from ..demo import DEMO_CONFIG, LAST_WEEK, catalogue_html
+
+        # A demo history of its own: sample scans must never mix with a real supplier's history.
+        demo_dir = Path(tempfile.gettempdir()) / "plumbscout-demo"
+        self.apply_config(PlumbScoutConfig.from_dict({**DEMO_CONFIG, "history_dir": str(demo_dir / "history")}))
+        html = catalogue_html("Sample supplier price list", LAST_WEEK)
+        demo_html = demo_dir / "supplier-price-list.html"
+        try:
+            demo_html.parent.mkdir(parents=True, exist_ok=True)
+            demo_html.write_text(html, encoding="utf-8")
+            self.scanner_panel.set_source(str(demo_html))
+        except OSError:
+            pass  # the preview below still works; only the scanner source stays empty
+        self.schema_mapper.load_html_text(html)
+        self.schema_mapper.run_preview()
+        self.set_status("Loaded demo catalogue (sample data).")
 
     def set_status(self, message: str) -> None:
         """Update the bottom status bar text."""
@@ -367,7 +365,7 @@ class PlumbScoutMainWindow(QMainWindow):
         if isinstance(raw_rules, str) and raw_rules.strip():
             try:
                 self.diff_panel.set_alert_rules(AlertRules.from_dict(json.loads(raw_rules)))
-            except (json.JSONDecodeError, ValueError, TypeError):
+            except (json.JSONDecodeError, ValueError, TypeError, ConfigValidationError):
                 pass
         raw_minutes = self._settings.value("scheduler/minutes")
         try:
@@ -401,7 +399,7 @@ class PlumbScoutMainWindow(QMainWindow):
         return len(alerts)
 
     def open_template_gallery(self) -> None:
-        """Open the Selector Template Gallery and switch to Schema Mapper."""
+        """Open the column layout templates and switch to Schema Mapper."""
         self.tabs.setCurrentIndex(self.TAB_SCHEMA)
         dlg = self.schema_mapper.create_template_gallery()
         dlg.exec()
@@ -413,7 +411,7 @@ class PlumbScoutMainWindow(QMainWindow):
             CommandEntry("tab.scanner", "Go to Allowlist & Cache Scanner", "Navigate", "", lambda: self.tabs.setCurrentIndex(self.TAB_SCANNER)),
             CommandEntry("tab.diff", "Go to Price Diff Table", "Navigate", "", lambda: self.tabs.setCurrentIndex(self.TAB_DIFF)),
             CommandEntry("tab.history", "Go to Snapshot History & Export", "Navigate", "", lambda: self.tabs.setCurrentIndex(self.TAB_HISTORY)),
-            CommandEntry("schema.templates", "Open Selector Template Gallery...", "Schema", "", self.open_template_gallery),
+            CommandEntry("schema.templates", "Open Column Layout Templates...", "Schema", "", self.open_template_gallery),
             CommandEntry("schema.undo", "Undo Schema Edit", "Edit", "Ctrl+Z", self.schema_mapper.undo),
             CommandEntry("schema.redo", "Redo Schema Edit", "Edit", "Ctrl+Y", self.schema_mapper.redo),
             CommandEntry("file.demo", "Load Demo Catalogue Fixture", "File", "", self.load_demo_example),
@@ -450,59 +448,37 @@ class PlumbScoutMainWindow(QMainWindow):
     # ------------------------------------------------------------------
     # Internal Slots
     # ------------------------------------------------------------------
+    def _merged_dict(self, extraction_cfg: PlumbScoutConfig) -> Dict[str, Any]:
+        """Extraction from ``extraction_cfg``, retrieval/snapshot from the Scanner tab, the rest kept."""
+        settings = self.scanner_panel.get_retrieval_and_snapshot_settings()
+        merged = config_to_dict(self._config)
+        ext = config_to_dict(extraction_cfg)
+        for key in ("schema", "required_fields", "price_fields", "unique_key_fields", "column_indexes",
+                    "decimal_separator", "table_index"):
+            merged[key] = ext[key]
+        for key in ("allowlist", "max_redirects", "pacing_delay", "cache_dir", "history_dir"):
+            if key in settings:
+                merged[key] = settings[key]
+        return merged
+
     def _build_merged_config(self) -> PlumbScoutConfig:
         """Merge extraction schema from SchemaMapper with retrieval/snapshot from ScannerPanel."""
         try:
             schema_cfg = self.schema_mapper.get_config()
         except Exception:
             schema_cfg = self._config
-
-        settings = self.scanner_panel.get_retrieval_and_snapshot_settings()
-        merged_dict: Dict[str, Any] = {
-            "schema": dict(schema_cfg.extraction.schema),
-            "required_fields": sorted(schema_cfg.extraction.required_fields),
-            "price_fields": sorted(schema_cfg.extraction.price_fields),
-            "unique_key_fields": sorted(schema_cfg.extraction.unique_key_fields),
-            "column_indexes": dict(schema_cfg.extraction.column_indexes),
-            "decimal_separator": self._config.extraction.decimal_separator,
-            "allowlist": settings.get("allowlist", sorted(self._config.retrieval.allowlist)),
-            "max_redirects": settings.get("max_redirects", self._config.retrieval.max_redirects),
-            "pacing_delay": settings.get("pacing_delay", self._config.retrieval.pacing_delay),
-            **self._config.retrieval.limits(),
-            "cache_dir": settings.get("cache_dir", str(self._config.retrieval.cache_dir or "")),
-            "history_dir": settings.get("history_dir", str(self._config.snapshot.history_dir)),
-            "export_formats": sorted(self._config.snapshot.export_formats),
-            "deterministic_reporting": self._config.snapshot.deterministic_reporting,
-        }
-        self._config = PlumbScoutConfig.from_dict(merged_dict)
+        self._config = PlumbScoutConfig.from_dict(self._merged_dict(schema_cfg))
         return self._config
 
     def _on_schema_config_changed(self, cfg: PlumbScoutConfig) -> None:
         # Merge ONLY extraction fields from cfg with live scanner retrieval/snapshot settings
-        settings = self.scanner_panel.get_retrieval_and_snapshot_settings()
-        merged_dict: Dict[str, Any] = {
-            "schema": dict(cfg.extraction.schema),
-            "required_fields": sorted(cfg.extraction.required_fields),
-            "price_fields": sorted(cfg.extraction.price_fields),
-            "unique_key_fields": sorted(cfg.extraction.unique_key_fields),
-            "column_indexes": dict(cfg.extraction.column_indexes),
-            "decimal_separator": self._config.extraction.decimal_separator,
-            "allowlist": settings.get("allowlist", sorted(self._config.retrieval.allowlist)),
-            "max_redirects": settings.get("max_redirects", self._config.retrieval.max_redirects),
-            "pacing_delay": settings.get("pacing_delay", self._config.retrieval.pacing_delay),
-            **self._config.retrieval.limits(),
-            "cache_dir": settings.get("cache_dir", str(self._config.retrieval.cache_dir or "")),
-            "history_dir": settings.get("history_dir", str(self._config.snapshot.history_dir)),
-            "export_formats": sorted(self._config.snapshot.export_formats),
-            "deterministic_reporting": self._config.snapshot.deterministic_reporting,
-        }
         try:
-            merged = PlumbScoutConfig.from_dict(merged_dict)
+            merged = PlumbScoutConfig.from_dict(self._merged_dict(cfg))
         except ConfigValidationError as exc:
             self.set_status(f"Config error: {exc}")
             return
         self._config = merged
-        self.schema_mapper._base_config = merged
+        self.schema_mapper.set_base_config(merged)
         self.scanner_panel.set_extraction_config(merged.extraction)
         self.history_panel.set_config(merged)
         self.set_status(
