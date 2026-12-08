@@ -265,11 +265,11 @@ def test_history_refresh_shows_records_of_newest_snapshot(tmp_path: Path):
     try:
         panel.set_config(cfg)
         panel.refresh_history()
-        assert panel.records_table.item(0, 1).text() == "10"
+        assert panel.records_table.item(0, 1).text() == "10.00"
 
         history.save_snapshot([{"unique_key": "P-1", "data": {"sku": "P-1", "price": "12"}}])
         panel.refresh_history()
-        assert panel.records_table.item(0, 1).text() == "12"
+        assert panel.records_table.item(0, 1).text() == "12.00"
     finally:
         panel.deleteLater()
         app.processEvents()

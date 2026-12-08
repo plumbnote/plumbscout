@@ -462,3 +462,23 @@ def test_diff_table_shows_prices_as_money_and_missing_values_plainly(window: Plu
 def test_diff_kpi_total_says_it_counts_products_in_the_scan(window: PlumbScoutMainWindow):
     window.diff_panel.set_diff_result({"rows": [], "counts": {"added": 1, "changed": 6, "removed": 1, "total": 10}})
     assert window.diff_panel.lbl_total.text() == "Products in scan: 10"
+
+
+def test_history_shows_full_dates_and_money_prices(window: PlumbScoutMainWindow, tmp_path: Path):
+    window.resize(1280, 800)
+    window.show()
+    html_file = tmp_path / "list.html"
+    html_file.write_text("<table><tr><td>P-14</td><td>26.5</td></tr><tr><td>P-20</td><td>32</td></tr></table>",
+                         encoding="utf-8")
+    window.scanner_panel.set_source(str(html_file))
+    assert window.scanner_panel.trigger_scan(save=True) is not None
+    history = window.history_panel
+    history.refresh_history()
+    window.tabs.setCurrentIndex(window.TAB_HISTORY)
+    window.repaint()
+    table = history.snapshots_table
+    assert table.columnWidth(1) >= table.sizeHintForColumn(1), "Created At must not be elided"
+    recs = history.records_table
+    col = [recs.horizontalHeaderItem(c).text() for c in range(recs.columnCount())].index("price")
+    prices = {recs.item(r, col).text() for r in range(recs.rowCount())}
+    assert prices == {"26.50", "32.00"}
