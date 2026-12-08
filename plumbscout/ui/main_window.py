@@ -256,6 +256,12 @@ class PlumbScoutMainWindow(QMainWindow):
         self.scanner_panel.set_config(config)
         self.history_panel.set_config(config)
         self.history_panel.refresh_history()
+        if "alerts" in config.extras:  # the same thresholds the CLI uses for this config
+            try:
+                self.diff_panel.set_alert_rules(AlertRules.from_dict(config.extras["alerts"]))
+            except ConfigValidationError as exc:
+                self.set_status(f"Config error: {exc}")
+                return
         self.set_status("Configuration applied.")
 
     def load_config_file(self, path: str | Path) -> PlumbScoutConfig:

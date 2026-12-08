@@ -433,3 +433,15 @@ def test_gui_keeps_retrieval_limits_from_a_loaded_config(window: PlumbScoutMainW
     window.load_config_file(path)
     assert window._build_merged_config().retrieval.limits()["allow_private_hosts"] is True
     assert window._build_merged_config().retrieval.timeout == 7
+
+
+def test_loaded_config_alert_thresholds_reach_the_diff_panel(window: PlumbScoutMainWindow, tmp_path: Path):
+    path = tmp_path / "alerts.json"
+    path.write_text(json.dumps({"alerts": {"max_price_increase_pct": 5, "max_price_decrease_pct": 10,
+                                           "max_removed_count": 2}}), encoding="utf-8")
+    from plumbscout.alerts import AlertRules
+
+    window.diff_panel.set_alert_rules(AlertRules())  # 10 / 20 / 1, whatever QSettings held
+    window.load_config_file(path)
+    rules = window.diff_panel.get_alert_rules()
+    assert (rules.max_price_increase_pct, rules.max_price_decrease_pct, rules.max_removed_count) == (5.0, 10.0, 2)
