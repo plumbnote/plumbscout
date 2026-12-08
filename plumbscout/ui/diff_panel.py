@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Optional
 
 from PySide6.QtGui import QColor
@@ -23,6 +24,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..diff_service import _money
 from ..alerts import AlertRules, AlertViolation, evaluate_diff_alerts
 from ..diff_service import (
     export_diff_csv,
@@ -235,6 +237,7 @@ class DiffPanelWidget(QWidget):
                         "changed_fields",
                         "previous",
                         "current",
+                        "search",
                     )
                 ).lower()
                 if needle not in hay:
@@ -307,10 +310,19 @@ class DiffPanelWidget(QWidget):
             changed = ", ".join(changed)
         previous = row.get("previous", row.get("previous_data", ""))
         current = row.get("current", row.get("current_data", ""))
-        if isinstance(previous, dict):
-            previous = json.dumps(previous, sort_keys=True)
-        if isinstance(current, dict):
-            current = json.dumps(current, sort_keys=True)
+        search = f"{json.dumps(previous, sort_keys=True, default=str)} {json.dumps(current, sort_keys=True, default=str)}"
+        # A changed row shows only what changed, so the price columns stay on screen.
+        only = row.get("changed_fields") if status_raw == "changed" and isinstance(row.get("changed_fields"), list) else None
+
+        def readable(data: Any) -> Any:
+            if not isinstance(data, dict):
+                return data
+            names = only if only is not None else sorted(data)
+            return ", ".join(
+                f"{name}: {'(missing)' if data.get(name) is None else data[name]}" for name in names
+            )
+
+        previous, current = readable(previous), readable(current)
         price_delta = row.get("price_delta", "")
         pct_change = row.get("pct_change", row.get("price_percent", ""))
         deltas = row.get("price_deltas") or {}
@@ -326,6 +338,7 @@ class DiffPanelWidget(QWidget):
             "current": current,
             "price_delta": price_delta,
             "pct_change": pct_change,
+            "search": search,
         }
 
     @staticmethod
@@ -335,7 +348,14 @@ class DiffPanelWidget(QWidget):
         items = sorted(deltas.items())
         if len(items) == 1:
             val = items[0][1].get(key)
-            return "" if val is None else str(val)
+            if val is None:
+                return ""
+            try:  # signed and aligned: "+3.10", "-20.36%"
+                if key == "percent":
+                    return f"{float(val):+.2f}%"
+                return ("+" if Decimal(str(val)) > 0 else "") + _money(val)
+            except (InvalidOperation, ValueError):
+                return str(val)
         return json.dumps({name: info.get(key) for name, info in items}, sort_keys=True)
 
     @staticmethod

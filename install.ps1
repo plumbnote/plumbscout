@@ -1,6 +1,6 @@
 # PlumbScout one-line installer for Windows PowerShell.
 #
-#   irm https://raw.githubusercontent.com/stepan4002/plumbscout/main/install.ps1 | iex
+#   irm https://raw.githubusercontent.com/plumbnote/plumbscout/main/install.ps1 | iex
 #
 # Installs with pipx when available, then uv, then a private venv under
 # %LOCALAPPDATA%\PlumbScout. No admin rights, no downloaded binary execution.
@@ -22,7 +22,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 if ($env:PLUMBSCOUT_INSTALL_DRY_RUN -eq '1') { $DryRun = $true }
-$Repo = if ($env:PLUMBSCOUT_REPO) { $env:PLUMBSCOUT_REPO } else { 'stepan4002/plumbscout' }
+$Repo = if ($env:PLUMBSCOUT_REPO) { $env:PLUMBSCOUT_REPO } else { 'plumbnote/plumbscout' }
 if (-not $Ref) { $Ref = 'main' }
 if (-not $Method) { $Method = 'auto' }
 $AssetUrl = if ($env:PLUMBSCOUT_ARCHIVE_URL) {

@@ -4,14 +4,38 @@ import csv
 import io
 import json
 import os
+import re
 import tempfile
 import uuid
 from datetime import datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Iterable, List, Optional
 
 from .config import SnapshotConfig
+
+
+_LEGACY_SCI_RE = re.compile(r"^-?\d(\.\d+)?E\+\d+$")
+
+
+def decimal_str(value: Decimal) -> str:
+    """Canonical plain-notation text: Decimal('20.00') -> '20' (never '2E+1')."""
+    return format(value.normalize(), "f")
+
+
+def canonical_data(data: Any, price_fields: Iterable[str] = ()) -> Dict[str, Any]:
+    """Canonical record data. Only ``price_fields`` get the legacy fix-up below.
+
+    Snapshots written before 1.2.0 stored round prices in scientific notation
+    ("2E+1"). That is undone for prices only: a SKU or name such as "1E+5" is
+    text and must stay exactly as scraped.
+    """
+    data = _canonical(data) if isinstance(data, dict) else {}
+    for name in price_fields:
+        value = data.get(name)
+        if isinstance(value, str) and _LEGACY_SCI_RE.match(value):
+            data[name] = decimal_str(Decimal(value))
+    return data
 
 
 def _canonical(obj):
@@ -20,7 +44,7 @@ def _canonical(obj):
     Decimals are normalised so that Decimal('10.0') and Decimal('10.00') compare equal.
     """
     if isinstance(obj, Decimal):
-        return str(obj.normalize())
+        return decimal_str(obj)
     if isinstance(obj, dict):
         return {k: _canonical(v) for k, v in sorted(obj.items())}
     if isinstance(obj, list):
@@ -57,7 +81,7 @@ class SnapshotHistory:
     # ------------------------------------------------------------------
     # Atomic save
     # ------------------------------------------------------------------
-    def save_snapshot(self, records: List[Dict[str, Any]]) -> str:
+    def save_snapshot(self, records: List[Dict[str, Any]], skipped_rows: int = 0) -> str:
         """Persist a snapshot atomically.
 
         Args:
@@ -85,6 +109,8 @@ class SnapshotHistory:
             "id": snap_id,
             "created_at": created.isoformat(),
             "records": canonical_records,
+            # Rows the extractor skipped as headings; a later rise next to removals is suspicious.
+            "skipped_rows": skipped_rows,
         }
         # Atomic write via tempfile + os.replace
         fd, tmp_path = tempfile.mkstemp(dir=self._history_dir, suffix=".tmp.json")
@@ -241,7 +267,8 @@ class SnapshotHistory:
     # ------------------------------------------------------------------
     @staticmethod
     def compare_records(current_records: List[Dict[str, Any]],
-                       previous_records: List[Dict[str, Any]]) -> Dict[str, List]:
+                       previous_records: List[Dict[str, Any]],
+                       price_fields: Iterable[str] = ()) -> Dict[str, List]:
         """Determine added, changed and removed records between two snapshot states.
 
         Comparison is based on ``unique_key`` and uses canonical Decimal encoding
@@ -256,13 +283,13 @@ class SnapshotHistory:
         for r in previous_records:
             key = r.get("unique_key", "")
             if key:
-                prev_map[key] = _canonical(r.get("data", {}))
+                prev_map[key] = canonical_data(r.get("data", {}), price_fields)
 
         curr_map: Dict[str, Any] = {}
         for r in current_records:
             key = r.get("unique_key", "")
             if key:
-                curr_map[key] = _canonical(r.get("data", {}))
+                curr_map[key] = canonical_data(r.get("data", {}), price_fields)
 
         added = sorted([k for k in curr_map if k not in prev_map])
         removed = sorted([k for k in prev_map if k not in curr_map])
@@ -294,9 +321,10 @@ def latest_snapshot(config: SnapshotConfig) -> Optional[Dict[str, Any]]:
 
 
 def compare_records(current_records: List[Dict[str, Any]],
-                   previous_records: List[Dict[str, Any]]) -> Dict[str, List]:
+                   previous_records: List[Dict[str, Any]],
+                   price_fields: Iterable[str] = ()) -> Dict[str, List]:
     """Module‑level convenience for change detection."""
-    return SnapshotHistory(SnapshotConfig()).compare_records(current_records, previous_records)
+    return SnapshotHistory.compare_records(current_records, previous_records, price_fields)
 
 
 def build_added_changed_removed_report(

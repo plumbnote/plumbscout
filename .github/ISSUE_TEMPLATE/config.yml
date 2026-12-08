@@ -1,8 +1,8 @@
 blank_issues_enabled: false
 contact_links:
   - name: How do I…? (quick start)
-    url: https://github.com/stepan4002/plumbscout#quick-start-60-seconds
+    url: https://github.com/plumbnote/plumbscout#quick-start-60-seconds
     about: Start with the README quick start, CLI reference and FAQ.
   - name: Security vulnerability
-    url: https://github.com/stepan4002/plumbscout/security/advisories/new
+    url: https://github.com/plumbnote/plumbscout/security/advisories/new
     about: Report privately via a GitHub Security Advisory. Do not open a public issue.

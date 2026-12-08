@@ -48,8 +48,8 @@ jobs:
           pip install -e ".[dev]"
       - name: Run tests (offscreen)
         run: pytest tests/ -v
-      - name: Demo smoke test
-        run: python demo/run.py
+      - name: Demo smoke test (offline, real engine)
+        run: plumbscout demo --out demo-out
 
   installers:
     name: installer (${{ matrix.os }}, ${{ matrix.method }})

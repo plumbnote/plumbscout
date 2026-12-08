@@ -99,6 +99,7 @@ class HistoryPanelWidget(QWidget):
             "price_fields": sorted(self._config.extraction.price_fields),
             "unique_key_fields": sorted(self._config.extraction.unique_key_fields),
             "column_indexes": dict(self._config.extraction.column_indexes),
+            "decimal_separator": self._config.extraction.decimal_separator,
             "allowlist": sorted(self._config.retrieval.allowlist),
             "max_redirects": self._config.retrieval.max_redirects,
             "pacing_delay": self._config.retrieval.pacing_delay,

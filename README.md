@@ -8,8 +8,8 @@ Point it at a supplier price list (a saved HTML page or an allowlisted URL). Plu
 table row by row, keeps a snapshot every time, and shows exactly which items were **added,
 changed or removed** and by how much. It can raise an alert when a price jumps.
 
-[![CI](https://github.com/stepan4002/plumbscout/actions/workflows/ci.yml/badge.svg)](https://github.com/stepan4002/plumbscout/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/stepan4002/plumbscout?color=DBCF77&label=release)](https://github.com/stepan4002/plumbscout/releases/latest)
+[![CI](https://github.com/plumbnote/plumbscout/actions/workflows/ci.yml/badge.svg)](https://github.com/plumbnote/plumbscout/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/plumbnote/plumbscout?color=DBCF77&label=release)](https://github.com/plumbnote/plumbscout/releases/latest)
 ![Python](https://img.shields.io/badge/python-3.10%E2%80%933.13-3776AB?logo=python&logoColor=white)
 ![Qt](https://img.shields.io/badge/native-PySide6%20%2F%20Qt%206-41CD52?logo=qt&logoColor=white)
 ![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-555)
@@ -67,13 +67,13 @@ supplier catalogues: plumbing, electrical, hardware, parts, B2B distribution.
 **Windows (PowerShell)**
 
 ```powershell
-irm https://raw.githubusercontent.com/stepan4002/plumbscout/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/plumbnote/plumbscout/main/install.ps1 | iex
 ```
 
 **macOS / Linux**
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/stepan4002/plumbscout/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/plumbnote/plumbscout/main/install.sh | sh
 ```
 
 The installer uses `pipx` if you have it, then `uv`, then a private virtualenv. It never needs
@@ -85,21 +85,48 @@ also adds a **PlumbScout** Start Menu shortcut. Requires Python 3.10+.
 
 ```sh
 # pipx / uv (pin a release with @v1.1.0)
-pipx install "plumbscout @ https://github.com/stepan4002/plumbscout/archive/main.tar.gz"
-uv tool install "plumbscout @ https://github.com/stepan4002/plumbscout/archive/main.tar.gz"
+pipx install "plumbscout @ https://github.com/plumbnote/plumbscout/archive/main.tar.gz"
+uv tool install "plumbscout @ https://github.com/plumbnote/plumbscout/archive/main.tar.gz"
 
 # From source (for development)
-git clone https://github.com/stepan4002/plumbscout.git
+git clone https://github.com/plumbnote/plumbscout.git
 cd plumbscout && pip install -e ".[dev]"
 ```
 
 **No Python?** Download `PlumbScout.exe` from the
-[latest release](https://github.com/stepan4002/plumbscout/releases/latest) and run it.
+[latest release](https://github.com/plumbnote/plumbscout/releases/latest) and run it.
 
 Installer options: `PLUMBSCOUT_REF=v1.1.0` pins a tag, `PLUMBSCOUT_INSTALL_DRY_RUN=1` prints
 the plan without changing anything. PowerShell also accepts `-Ref`, `-NoShortcut`,
 `-NoPathUpdate` and `-DryRun` when you run the script from a file.
 </details>
+
+## Try it in 10 seconds (offline demo)
+
+```sh
+plumbscout demo
+```
+
+It compares two bundled sample supplier price lists with the real engine, no network and no
+account, and writes the reports to `./plumbscout-demo/`:
+
+```text
+6 changed, 1 added, 1 removed, 3 unchanged (10 products in this scan)
+  CHANGED  PIPE-15   price 21.80 -> 22.20 (+0.40, +1.83%)
+  CHANGED  PIPE-22   price_currency EUR -> USD
+  CHANGED  TRV-01    price 27.50 -> 21.90 (-5.60, -20.36%)
+  CHANGED  VALVE-15  price 14.90 -> 16.90 (+2.00, +13.42%)
+  ...
+   [CRITICAL] 1 item(s) removed (threshold: >= 1): FLUX-250
+   [CRITICAL] PIPE-22: price_currency changed from EUR to USD; prices are not comparable
+   [WARNING] TRV-01.price dropped by -20.36% (threshold: <= -10.0%)
+   [CRITICAL] VALVE-15.price increased by +13.42% (threshold: >= +5.0%)
+5. The supplier site goes down (supplier-site-down.html):
+   Scan rejected: No table rows found in HTML
+   History untouched (2 snapshots); nothing was reported as removed.
+```
+
+The webhook payload is written to a file instead of being sent.
 
 ## Quick start (60 seconds)
 
@@ -118,10 +145,27 @@ plumbscout scan supplier.html --config scout.json --report changes.html
 
 ```text
 Change report: {"added": ["PUMP-70"], "changed": ["PIPE-15", "TRV-01", "VALVE-15"], "removed": ["FLUX-250"], ...}
+3 changed, 1 added, 1 removed, 5 unchanged (9 products in this scan)
+  CHANGED  PIPE-15   price 21.80 -> 24.90 (+3.10, +14.22%)
+  ...
+Wrote report to changes.html
 ALERT [critical] PIPE-15.price increased by +14.22% (threshold: >= +10.0%)
 ALERT [warning] TRV-01.price dropped by -20.36% (threshold: <= -20.0%)
-Wrote report to changes.html
 ```
+
+Have two saved copies of a price list? Compare them directly, without any history:
+
+```sh
+plumbscout diff last-week.html this-week.html --config scout.json --report changes.csv
+```
+
+### A broken page is never "everything was removed"
+
+If the supplier's page is down, empty, half-loaded or redesigned, the scan **fails with an error
+and saves nothing**. It is not recorded as a snapshot and no "removed" alert fires. The same
+applies when more than half of the known products vanish in one scan: that is far more often a
+changed layout than a real delisting, so PlumbScout stops and tells you. If the supplier really
+did drop them, re-run once with `--allow-mass-removal` (desktop app: tick *Accept mass removal*).
 
 ## Watch a supplier and get alerted
 
@@ -133,8 +177,13 @@ plumbscout watch https://supplier.example.com/prices --config scout.json \
 - `--every` takes `30s`, `15m`, `6h` or `1d` (10 s minimum, to stay polite to suppliers).
 - `--notify-on alerts|changes|always` sets when the webhook fires. The payload carries `text`
   (Slack), `content` (Discord) and structured `counts` and `alerts` for anything else.
+- If a scan fails (site down, layout changed), the webhook gets one "scan FAILED" message and
+  one more when it works again, whatever `--notify-on` says. It is not repeated every interval.
+  A webhook or report that cannot be written is logged and the watch keeps running.
 - `--fail-on-alert` stops and exits `1` when a rule fires. Use it in cron or CI.
-- `--report latest.md` rewrites a JSON, CSV, Markdown or HTML report after every run.
+- `--report latest.md` rewrites a JSON, CSV, Markdown, HTML or plain-text report after every run.
+- `watch` always fetches the live page. A one-off `scan` of a URL reuses the disk cache if there
+  is one (and says so); add `--refresh` to fetch again.
 
 Alert thresholds can live in your config so every run uses them:
 
@@ -173,7 +222,9 @@ thread, so the UI never freezes on a slow supplier.
 
 | Command | What it does |
 |---|---|
+| `plumbscout demo [--out DIR]` | Offline demo on bundled sample catalogues: diff, alerts, reports |
 | `plumbscout scan SOURCE [--config F] [--report F] [--fail-on-alert]` | Scan a file or allowlisted URL, diff it against the last snapshot, save a new one |
+| `plumbscout diff OLD NEW [--config F] [--report F]` | Compare two catalogue pages directly; snapshot history is not read or written |
 | `plumbscout watch SOURCE --every 6h [--webhook URL] [--max-runs N]` | Scheduled scans with alerts and notifications |
 | `plumbscout templates [ID]` | List built-in layouts, or print one as a ready config |
 | `plumbscout history [--json \| --csv] [--config F]` | List or export every snapshot |
@@ -184,7 +235,8 @@ thread, so the UI never freezes on a slow supplier.
 | `plumbscout gui` | Open the desktop app |
 
 Alert flags on `scan` and `watch`: `--max-rise PCT`, `--max-drop PCT`, `--max-removed N`,
-`--max-added N` (`0` disables a rule). Exit codes: `0` OK, `1` alert fired with `--fail-on-alert`,
+`--max-added N` (`0` disables a rule). A currency change or a price that disappears always raises
+an alert. Exit codes: `0` OK, `1` alert fired with `--fail-on-alert`,
 `2` usage or input error.
 
 <details>
@@ -197,6 +249,7 @@ Alert flags on `scan` and `watch`: `--max-rise PCT`, `--max-drop PCT`, `--max-re
   "price_fields": ["price"],
   "unique_key_fields": ["sku"],
   "column_indexes": {"sku": 0, "name": 1, "price": 2},
+  "decimal_separator": null,
   "allowlist": ["supplier.example.com"],
   "max_redirects": 5,
   "pacing_delay": 1.0,
@@ -204,13 +257,37 @@ Alert flags on `scan` and `watch`: `--max-rise PCT`, `--max-drop PCT`, `--max-re
   "history_dir": ".history",
   "export_formats": ["json", "csv"],
   "deterministic_reporting": true,
+  "timeout": 30,
+  "max_response_bytes": 10485760,
+  "allow_private_hosts": false,
   "alerts": {"max_price_increase_pct": 10, "max_price_decrease_pct": 20, "max_removed_count": 1}
 }
 ```
 
 - `unique_key_fields` can be composite, for example `["sku", "currency"]`.
 - An **empty `allowlist` blocks all network access**. Local files always work.
-- Prices are parsed as `Decimal`, so there are no floating-point surprises in deltas.
+- Prices are parsed as `Decimal`, so there are no floating-point surprises in deltas. Percentages
+  are rounded half-up to two places.
+- Price cells may carry a known currency symbol or an ISO 4217 code: `€24.00`, `24,00 EUR`,
+  `USD 1,299.50`. The currency is stored as `<field>_currency`; if it changes, the row is flagged
+  and no percentage is calculated across currencies. Any other text next to the number (`POA`,
+  `12.50 net`) is an error, not a guess.
+- **Number format.** Set `"decimal_separator": ","` or `"."` when you know the supplier's
+  convention; the other character then only groups thousands and anything that contradicts it is
+  an error. Without it PlumbScout infers per cell, and that guess has limits: with both `,` and
+  `.` the last one is the decimal separator; a lone comma before exactly three digits groups
+  thousands (`1,299` is 1299) unless the whole part is zero (`0,125` is 0.125); a lone dot is
+  always a decimal point, so a German `1.049` (one thousand and forty-nine) is read as 1.049.
+  Set the option for any catalogue that writes thousands with a dot.
+- A price field that is not in `required_fields` may be empty: the row is kept and you get a
+  "price is no longer listed" alert when a price disappears.
+- Use one `history_dir` per supplier. Two catalogues sharing a history would be compared with
+  each other (PlumbScout refuses that as a mass removal).
+- Duplicate rows: exact repeats are collapsed with a warning. The same key with different values
+  stops the scan and asks you to add a column to `unique_key_fields`.
+- `timeout` (seconds) applies to each network operation and to the whole download;
+  `max_response_bytes` caps its size. `allow_private_hosts` must be
+  `true` to scan a server on your own network (see Security).
 </details>
 
 ### Environment variables
@@ -232,7 +309,14 @@ store, as the [GitHub Actions recipe](examples/github-actions-price-watch.yml) d
 - Runs entirely on your machine. No telemetry, no account, no cloud.
 - Network access is **deny-by-default**: only allowlisted domains, with every redirect checked
   before contact.
-- Webhooks must use `https://` (plain `http://` only for localhost).
+- Hosts that resolve to loopback, private-network or cloud-metadata addresses are refused, even
+  when allowlisted, unless you set `"allow_private_hosts": true`. Only `http`/`https` URLs are
+  fetched. Fetches have a timeout and a 10 MB size cap.
+- Webhooks must use `https://` (plain `http://` only for localhost), may not point at private
+  addresses, and redirects are not followed. Credentials and query strings are stripped from the
+  catalogue URL before it is logged or sent in a notification.
+- No AI or third-party service is ever called. The PlumbCenter provider sync only reads a local
+  file to show which provider is active.
 - Exports neutralise spreadsheet formulas, and HTML reports escape all scraped content.
 - Snapshot filenames are UUIDs, so hostile catalogue keys can't cause path traversal.
 
@@ -249,10 +333,12 @@ allowlists, pacing, caching and a 10-second minimum watch interval keep it polit
 site's terms.
 
 **Which rows does it read?** Every data row (`<tr>` with `<td>` cells) inside the page's
-`<table>` elements. Header rows (`<thead>` or all-`<th>` rows) are skipped automatically. Use
+top-level `<table>` elements; a table nested inside a cell is ignored. Header rows (`<thead>` or
+all-`<th>` rows) are skipped automatically, and so are single-cell section headings. If more rows
+are skipped than in the previous scan and products went missing, the alert says so. Use
 column indexes to pick columns. If a page has several unrelated tables, save just the price list
 or point PlumbScout at the supplier's export page. A per-table selector is on the
-[roadmap](CHANGELOG.md#unreleased).
+[roadmap](CHANGELOG.md).
 
 **Where is my data?** In `.history/` (snapshots) and `.cache/` next to your config, or wherever
 `history_dir` and `cache_dir` point. UI preferences are stored with Qt `QSettings`.
@@ -267,7 +353,7 @@ plumbscout/ui/         desktop app panels (Schema Mapper, Scanner, Diff, History
 tests/                 pytest suite, including offscreen GUI tests
 example/               sample catalogue page and config used by the app's "Load Demo"
 examples/              recipes, e.g. a scheduled GitHub Actions price watch
-demo/                  scripted end-to-end demo (python demo/run.py)
+demo/                  runs the offline demo from a checkout (python demo/run.py; same as `plumbscout demo`)
 install.ps1, install.sh   one-line installers
 build.ps1, scripts/    Windows .exe build, smoke test, screenshot capture
 ```
@@ -282,10 +368,10 @@ If PlumbScout saved you from a surprise price hike, a ⭐ helps other buyers fin
 
 ## More from Plumbnote
 
-- **[PlumbCheck](https://github.com/stepan4002/plumbcheck)**: unit tests for what your AI agent *does*: tool calls, approvals and prompt injection, replayed from fixtures in CI.
-- All projects: [github.com/stepan4002](https://github.com/stepan4002) · [plumbnote.com](https://plumbnote.com)
+- **[PlumbCheck](https://github.com/plumbnote/plumbcheck)**: unit tests for what your AI agent *does*: tool calls, approvals and prompt injection, replayed from fixtures in CI.
+- All projects: [github.com/plumbnote](https://github.com/plumbnote) · [plumbnote.com](https://plumbnote.com)
 
 ## License
 
 [MIT](LICENSE). Built by [Plumbnote](https://plumbnote.com). Part of the Plumbnote open-source
-toolkit alongside [PlumbCenter](https://github.com/stepan4002/plumbcenter) and friends.
+toolkit alongside [PlumbCenter](https://github.com/plumbnote/plumbcenter) and friends.

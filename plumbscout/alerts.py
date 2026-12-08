@@ -69,6 +69,14 @@ class AlertViolation:
     unique_key: Optional[str] = None
 
 
+def _names(keys: Any, limit: int = 5) -> str:
+    """': A, B, C (+2 more)' so an alert says which products, not just how many."""
+    if not isinstance(keys, list) or not keys:
+        return ""
+    more = f" (+{len(keys) - limit} more)" if len(keys) > limit else ""
+    return ": " + ", ".join(str(k) for k in keys[:limit]) + more
+
+
 def evaluate_diff_alerts(
     diff_result: Optional[Dict[str, Any]],
     rules: AlertRules,
@@ -89,7 +97,23 @@ def evaluate_diff_alerts(
             AlertViolation(
                 severity="critical",
                 rule="max_removed_count",
-                message=f"{removed_count} item(s) removed (threshold: >= {rules.max_removed_count})",
+                message=(
+                    f"{removed_count} item(s) removed (threshold: >= {rules.max_removed_count})"
+                    + _names(diff_result.get("removed"))
+                ),
+            )
+        )
+
+    skipped = diff_result.get("extraction_warnings") or []
+    if removed_count and skipped:  # always on: this is about trusting the scan, not a price threshold
+        violations.append(
+            AlertViolation(
+                severity="critical",
+                rule="rows_skipped",
+                message=(
+                    f"{len(skipped)} row(s) could not be read ({skipped[0]}); the {removed_count} "
+                    f"removal(s) may be those rows, not real delistings. Check the page"
+                ),
             )
         )
 
@@ -107,6 +131,26 @@ def evaluate_diff_alerts(
         if not isinstance(row, dict):
             continue
         key = str(row.get("unique_key", ""))
+        previous, current = row.get("previous_data") or {}, row.get("current_data") or {}
+        if row.get("currency_changed"):
+            for name in row.get("changed_fields") or []:
+                if (name == "currency" or name.endswith("_currency")) and previous.get(name) and current.get(name):
+                    violations.append(AlertViolation(
+                        severity="critical",
+                        rule="currency_changed",
+                        message=(
+                            f"{key}: {name} changed from {previous.get(name)} to "
+                            f"{current.get(name)}; prices are not comparable"
+                        ),
+                        unique_key=key,
+                    ))
+        for name in row.get("price_missing") or []:
+            violations.append(AlertViolation(
+                severity="warning",
+                rule="price_missing",
+                message=f"{key}: {name} is no longer listed (was {previous.get(name)})",
+                unique_key=key,
+            ))
         price_deltas = row.get("price_deltas") or {}
         if not isinstance(price_deltas, dict):
             continue

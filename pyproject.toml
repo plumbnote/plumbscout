@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "plumbscout"
-version = "1.1.0"
+version = "1.2.0"
 description = "Watch supplier price lists and catch every price change: native Qt 6 desktop app + CLI for HTML table extraction, snapshots, diffs, alerts and scheduled scans"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -51,10 +51,10 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/stepan4002/plumbscout"
-Documentation = "https://github.com/stepan4002/plumbscout#readme"
-Changelog = "https://github.com/stepan4002/plumbscout/blob/main/CHANGELOG.md"
-Issues = "https://github.com/stepan4002/plumbscout/issues"
+Homepage = "https://github.com/plumbnote/plumbscout"
+Documentation = "https://github.com/plumbnote/plumbscout#readme"
+Changelog = "https://github.com/plumbnote/plumbscout/blob/main/CHANGELOG.md"
+Issues = "https://github.com/plumbnote/plumbscout/issues"
 
 [project.optional-dependencies]
 dev = [

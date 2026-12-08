@@ -4,20 +4,32 @@ import csv
 import html as html_lib
 import io
 import json
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 
 from .config import PlumbScoutConfig
-from .extraction import Extractor, parse_html_table
+from .extraction import Extractor, ValidationError, parse_html_table
 from .retrieval import Retriever
-from .snapshot import SnapshotHistory, _canonical
+from .snapshot import SnapshotHistory, canonical_data, decimal_str
 
 
 _STATUS_RANK = {"changed": 0, "added": 1, "removed": 2}
 
+#: A scan that loses more than this share of the previously known products is treated as a
+#: broken extraction (changed layout, partial page, wrong catalogue), not as real removals.
+MASS_REMOVAL_FRACTION = 0.5
 
-def _record_map(records: List[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
+
+class SuspectExtractionError(ValidationError):
+    """The page parsed, but the result is too different from history to be trusted."""
+
+
+def is_currency_field(name: str) -> bool:
+    return name == "currency" or name.endswith("_currency")
+
+
+def _record_map(records: List[Dict[str, Any]], price_fields: Iterable[str] = ()) -> Dict[str, Dict[str, Any]]:
     """Index records by unique_key using canonical data. Last duplicate wins."""
     indexed: Dict[str, Dict[str, Any]] = {}
     for record in records:
@@ -26,11 +38,7 @@ def _record_map(records: List[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
         key = record.get("unique_key", "")
         if not key:
             continue
-        data = record.get("data") or {}
-        if not isinstance(data, dict):
-            data = {}
-        canonical = _canonical(data)
-        indexed[str(key)] = canonical if isinstance(canonical, dict) else {}
+        indexed[str(key)] = canonical_data(record.get("data"), price_fields)
     return indexed
 
 
@@ -56,7 +64,8 @@ def _price_delta(previous: Any, current: Any) -> Optional[Dict[str, Any]]:
     if prev_dec == 0:
         percent: Optional[float] = None
     else:
-        percent = round(float((curr_dec - prev_dec) / prev_dec * 100), 2)
+        # Exact Decimal arithmetic, rounded half-up to 2 places; a float only at the JSON boundary.
+        percent = float((delta / prev_dec * 100).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
     return {
         "previous": str(previous),
         "current": str(current),
@@ -77,8 +86,8 @@ def compute_detailed_diff(
     ``snapshot._canonical``.
     """
     price_field_set = set(price_fields or [])
-    previous_map = _record_map(previous_records)
-    current_map = _record_map(current_records)
+    previous_map = _record_map(previous_records, price_field_set)
+    current_map = _record_map(current_records, price_field_set)
 
     added = sorted(key for key in current_map if key not in previous_map)
     removed = sorted(key for key in previous_map if key not in current_map)
@@ -97,10 +106,17 @@ def compute_detailed_diff(
         current_data = current_map[key]
         field_names = _changed_field_names(previous_data, current_data)
         price_deltas: Dict[str, Dict[str, Any]] = {}
+        # 24.00 EUR -> 24.00 USD is not "0% change": never do arithmetic across currencies.
+        currency_changed = any(
+            is_currency_field(name) and previous_data.get(name) and current_data.get(name) for name in field_names
+        )
+        price_missing: List[str] = []
         for field_name in field_names:
             if field_name not in price_field_set:
                 continue
-            if field_name not in previous_data or field_name not in current_data:
+            if current_data.get(field_name) is None and previous_data.get(field_name) is not None:
+                price_missing.append(field_name)
+            if currency_changed or field_name not in previous_data or field_name not in current_data:
                 continue
             delta = _price_delta(previous_data[field_name], current_data[field_name])
             if delta is not None:
@@ -112,6 +128,8 @@ def compute_detailed_diff(
             "current_data": current_data,
             "changed_fields": field_names,
             "price_deltas": price_deltas,
+            "currency_changed": currency_changed,
+            "price_missing": price_missing,
         })
     for key in added:
         rows.append({
@@ -202,6 +220,59 @@ def export_diff_csv(diff_result: Dict[str, Any]) -> str:
             "price_percent": _format_price_column(deltas, "percent"),
         })
     return output.getvalue()
+
+
+def _money(value: Any) -> str:
+    """Show a stored price with at least two decimals (21.8 -> 21.80); other values unchanged."""
+    try:
+        amount = Decimal(str(value))
+    except (InvalidOperation, ValueError):
+        return str(value)
+    if not amount.is_finite():
+        return str(value)
+    return f"{amount:.2f}" if amount == amount.quantize(Decimal("0.01")) else format(amount, "f")
+
+
+def export_diff_text(diff_result: Dict[str, Any], price_fields: Optional[Iterable[str]] = None) -> str:
+    """Render a diff as a plain-text summary a buyer can read without opening a file."""
+    prices = set(price_fields or [])
+    counts = diff_result.get("counts") or {}
+    lines = [
+        f"{counts.get('changed', 0)} changed, {counts.get('added', 0)} added, "
+        f"{counts.get('removed', 0)} removed, {counts.get('unchanged', 0)} unchanged "
+        f"({counts.get('total', 0)} products in this scan)"
+    ]
+
+    def show(name: str, value: Any) -> str:
+        if value is None:
+            return "(missing)"
+        return _money(value) if name in prices else str(value)
+
+    rows = diff_result.get("rows") or []
+    width = max((len(str(row.get("unique_key", ""))) for row in rows), default=0)
+    for row in rows:
+        status = str(row.get("status", ""))
+        previous, current = row.get("previous_data") or {}, row.get("current_data") or {}
+        if status == "changed":
+            parts = []
+            for name in row.get("changed_fields") or []:
+                part = f"{name} {show(name, previous.get(name))} -> {show(name, current.get(name))}"
+                delta = (row.get("price_deltas") or {}).get(name)
+                if delta:
+                    amount = Decimal(delta["delta"])
+                    part += f" ({'+' if amount > 0 else ''}{_money(amount)}"
+                    if delta.get("percent") is not None:
+                        part += f", {delta['percent']:+.2f}%"
+                    part += ")"
+                parts.append(part)
+            detail = "; ".join(parts)
+        else:
+            data = current if status == "added" else previous
+            detail = ", ".join(f"{name}={show(name, value)}" for name, value in sorted(data.items()))
+        lines.append(f"  {status.upper():<8} {str(row.get('unique_key', '')):<{width}}  {detail}")
+    for warning in diff_result.get("extraction_warnings") or []:
+        lines.append(f"  WARNING  {warning}")
+    return "\n".join(lines) + "\n"
 
 
 def _md_escape(value: Any) -> str:
@@ -342,7 +413,12 @@ def extract_for_snapshot(html: str, config: PlumbScoutConfig) -> List[Dict[str, 
 
     Internal ``_`` keys are stripped. Decimal values are normalised to strings.
     """
-    extracted = Extractor(config.extraction).extract_table(html)
+    return _extract(html, config)[0]
+
+
+def _extract(html: str, config: PlumbScoutConfig) -> "tuple[List[Dict[str, Any]], List[str]]":
+    extractor = Extractor(config.extraction)
+    extracted = extractor.extract_table(html)
     records: List[Dict[str, Any]] = []
     for record in extracted:
         unique_key = record.get("_unique_key", "")
@@ -351,10 +427,26 @@ def extract_for_snapshot(html: str, config: PlumbScoutConfig) -> List[Dict[str, 
             if str(key).startswith("_"):
                 continue
             if isinstance(value, Decimal):
-                value = str(value.normalize())
+                value = decimal_str(value)
             data[key] = value
         records.append({"unique_key": unique_key, "data": data})
-    return records
+    return records, extractor.warnings
+
+
+def read_source(source: str, config: PlumbScoutConfig, offline: bool = False, refresh: bool = False) -> "tuple[str, bool]":
+    """Return ``(html, from_cache)`` for a local file path or an allowlisted http(s) URL."""
+    if source.startswith("http://") or source.startswith("https://"):
+        retriever = Retriever(config.retrieval)
+        return retriever.fetch(source, offline=offline, refresh=refresh), retriever.last_from_cache
+    path = Path(source)
+    if not path.is_file():
+        raise FileNotFoundError(f"Source file not found: {source}")
+    try:
+        return path.read_bytes().decode("utf-8-sig"), False
+    except UnicodeError as exc:
+        raise ValueError(f"Source file is not UTF-8 text: {source}") from exc
+    except OSError as exc:
+        raise FileNotFoundError(f"Source file not found: {source}") from exc
 
 
 def run_scan_workflow(
@@ -363,22 +455,15 @@ def run_scan_workflow(
     offline: bool = False,
     refresh: bool = False,
     save: bool = True,
+    allow_mass_removal: bool = False,
 ) -> Dict[str, Any]:
-    """Fetch or read a source, diff it against the latest snapshot, and optionally save."""
-    if source.startswith("http://") or source.startswith("https://"):
-        html = Retriever(config.retrieval).fetch(source, offline=offline, refresh=refresh)
-    else:
-        path = Path(source)
-        if not path.is_file():
-            raise FileNotFoundError(f"Source file not found: {source}")
-        try:
-            html = path.read_text(encoding="utf-8")
-        except UnicodeError as exc:
-            raise ValueError(f"Source file is not valid text: {source}") from exc
-        except OSError as exc:
-            raise FileNotFoundError(f"Source file not found: {source}") from exc
+    """Fetch or read a source, diff it against the latest snapshot, and optionally save.
 
-    records = extract_for_snapshot(html, config)
+    Any failure (unreachable page, empty page, changed layout) raises before the
+    history is touched, so a broken scan is never recorded as "products removed".
+    """
+    html, from_cache = read_source(source, config, offline=offline, refresh=refresh)
+    records, warnings = _extract(html, config)
     history = SnapshotHistory(config.snapshot)
     latest = history.latest_snapshot()
     previous_records: List[Dict[str, Any]] = []
@@ -394,11 +479,29 @@ def run_scan_workflow(
         previous_records,
         price_fields=config.extraction.price_fields,
     )
+    # Stable section headings are normal. More skipped rows than last time means rows that
+    # used to parse no longer do: that travels with the diff, so a removal is never
+    # reported without saying the product may simply be unreadable.
+    skipped = [w for w in warnings if "section heading" in w]
+    before = latest.get("skipped_rows", 0) if isinstance(latest, dict) else len(skipped)
+    diff_result["extraction_warnings"] = skipped if len(skipped) > before else []
+    removed = diff_result["counts"]["removed"]
+    known = len(_record_map(previous_records))
+    if known and not allow_mass_removal and removed > known * MASS_REMOVAL_FRACTION:
+        raise SuspectExtractionError(
+            "catalogue", str(removed),
+            f"{removed} of {known} known products are missing from this scan. That usually means the "
+            f"page layout or column mapping changed, the page loaded partially, or this is a different "
+            f"catalogue (use a separate history_dir per supplier). Nothing was saved. "
+            f"If the products really were removed, re-run with mass removal allowed (--allow-mass-removal).",
+        )
     snapshot_id = None
     if save:
-        snapshot_id = history.save_snapshot(records)
+        snapshot_id = history.save_snapshot(records, skipped_rows=len(skipped))
     return {
         "source": source,
+        "from_cache": from_cache,
+        "warnings": warnings,
         "records": records,
         "diff": diff_result,
         "snapshot_id": snapshot_id,
@@ -436,9 +539,11 @@ def config_to_dict(config: PlumbScoutConfig) -> Dict[str, Any]:
         "price_fields": sorted(config.extraction.price_fields),
         "unique_key_fields": sorted(config.extraction.unique_key_fields),
         "column_indexes": dict(config.extraction.column_indexes),
+        "decimal_separator": config.extraction.decimal_separator,
         "allowlist": sorted(config.retrieval.allowlist),
         "max_redirects": config.retrieval.max_redirects,
         "pacing_delay": config.retrieval.pacing_delay,
+        **config.retrieval.limits(),
         "cache_dir": None if cache_dir is None else str(cache_dir),
         "history_dir": str(config.snapshot.history_dir),
         "export_formats": sorted(config.snapshot.export_formats),

@@ -31,6 +31,7 @@ class ExtractionConfig:
     price_fields: Set[str] = field(default_factory=set)
     unique_key_fields: Set[str] = field(default_factory=set)
     column_indexes: Dict[str, int] = field(default_factory=dict)  # field name -> 0-based column index
+    decimal_separator: Optional[str] = None  # "," or "." for price cells; None infers it per cell
 
 
 @dataclass
@@ -40,6 +41,17 @@ class RetrievalConfig:
     max_redirects: int = 5
     pacing_delay: float = 1.0
     cache_dir: Optional[Path] = field(default=None)
+    timeout: float = 30.0  # seconds per network operation
+    max_response_bytes: int = 10 * 1024 * 1024
+    allow_private_hosts: bool = False  # loopback/LAN/link-local targets are refused unless enabled
+
+    def limits(self) -> Dict[str, Any]:
+        """The keys with no GUI control, so code that rebuilds a flat config can carry them over."""
+        return {
+            "timeout": self.timeout,
+            "max_response_bytes": self.max_response_bytes,
+            "allow_private_hosts": self.allow_private_hosts,
+        }
 
 
 @dataclass
@@ -70,12 +82,16 @@ class PlumbScoutConfig:
             price_fields=set(data.get("price_fields", ["price"])),
             unique_key_fields=set(data.get("unique_key_fields", ["sku"])),
             column_indexes=dict(data.get("column_indexes") or {}),
+            decimal_separator=data.get("decimal_separator") or None,
         )
         retrieval = RetrievalConfig(
             allowlist=set(data.get("allowlist") or []),
             max_redirects=data.get("max_redirects", 5),
             pacing_delay=data.get("pacing_delay", 1.0),
             cache_dir=cache_dir,
+            timeout=data.get("timeout", 30.0),
+            max_response_bytes=data.get("max_response_bytes", 10 * 1024 * 1024),
+            allow_private_hosts=data.get("allow_private_hosts", False) is True,
         )
         snapshot = SnapshotConfig(
             history_dir=Path(data.get("history_dir") or ".history"),
@@ -98,11 +114,19 @@ class PlumbScoutConfig:
         if not math.isfinite(retrieval.pacing_delay):
             raise ConfigValidationError("pacing_delay must be finite")
 
+        for name in ("timeout", "max_response_bytes"):
+            value = getattr(retrieval, name)
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0:
+                raise ConfigValidationError(f"{name} must be a positive number")
+
         # Max redirects: non-negative integer
         if not isinstance(retrieval.max_redirects, int):
             raise ConfigValidationError("max_redirects must be an integer")
         if retrieval.max_redirects < 0:
             raise ConfigValidationError("max_redirects must be non-negative")
+
+        if extraction.decimal_separator not in (None, ",", "."):
+            raise ConfigValidationError('decimal_separator must be "," or "." (or omitted to infer it)')
 
         # Unique key fields must be non-empty
         if not extraction.unique_key_fields:
