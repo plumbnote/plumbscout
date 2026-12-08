@@ -445,3 +445,20 @@ def test_loaded_config_alert_thresholds_reach_the_diff_panel(window: PlumbScoutM
     window.load_config_file(path)
     rules = window.diff_panel.get_alert_rules()
     assert (rules.max_price_increase_pct, rules.max_price_decrease_pct, rules.max_removed_count) == (5.0, 10.0, 2)
+
+
+def test_diff_table_shows_prices_as_money_and_missing_values_plainly(window: PlumbScoutMainWindow):
+    row = window.diff_panel._normalize_row({
+        "status": "changed",
+        "unique_key": "TEE-22",
+        "changed_fields": ["price", "price_currency"],
+        "previous_data": {"sku": "TEE-22", "price": "6.9", "price_currency": "EUR"},
+        "current_data": {"sku": "TEE-22", "price": None, "price_currency": None},
+    }, ["price"])
+    assert row["previous"] == "price: 6.90, price_currency: EUR"
+    assert row["current"] == "price: (missing), price_currency: (missing)"
+
+
+def test_diff_kpi_total_says_it_counts_products_in_the_scan(window: PlumbScoutMainWindow):
+    window.diff_panel.set_diff_result({"rows": [], "counts": {"added": 1, "changed": 6, "removed": 1, "total": 10}})
+    assert window.diff_panel.lbl_total.text() == "Products in scan: 10"

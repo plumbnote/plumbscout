@@ -35,6 +35,13 @@ from ..diff_service import (
 from .theme import status_color
 
 
+def format_cell(name: str, value: Any, price_fields: Any = ()) -> str:
+    """A stored value as the CLI prints it: prices with two decimals (21.8 -> 21.80), None as (missing)."""
+    if value is None:
+        return "(missing)"
+    return _money(value) if name in price_fields else str(value)
+
+
 class DiffPanelWidget(QWidget):
     """Display catalogue diff rows with status colour coding and export actions."""
 
@@ -53,6 +60,7 @@ class DiffPanelWidget(QWidget):
         self._diff_result: Dict[str, Any] = {}
         self._all_rows: List[Dict[str, Any]] = []
         self._alerts: List[AlertViolation] = []
+        self.price_fields: List[str] = ["price"]  # set by the main window from the config
         self._build_ui()
 
     def _build_ui(self) -> None:
@@ -163,12 +171,14 @@ class DiffPanelWidget(QWidget):
                 + counts.get("changed", 0)
                 + counts.get("removed", 0)
             )
-        self.lbl_total.setText(f"Total: {total}")
+            self.lbl_total.setText(f"Total changes: {total}")
+        else:  # every product in the new scan, changed or not (the CLI's "N products in this scan")
+            self.lbl_total.setText(f"Products in scan: {total}")
 
         rows = self._diff_result.get("rows")
         if not rows:
             rows = self._build_rows_from_keys(self._diff_result)
-        self._all_rows = [self._normalize_row(r) for r in rows]
+        self._all_rows = [self._normalize_row(r, self.price_fields) for r in rows]
         self.apply_filters()
         self.evaluate_alerts()
 
@@ -294,7 +304,7 @@ class DiffPanelWidget(QWidget):
         return QColor(color) if color else None
 
     @staticmethod
-    def _normalize_row(row: Dict[str, Any]) -> Dict[str, Any]:
+    def _normalize_row(row: Dict[str, Any], price_fields: Any = ()) -> Dict[str, Any]:
         status_raw = str(row.get("status", "")).lower()
         status = {"added": "Added", "changed": "Changed", "removed": "Removed"}.get(
             status_raw, status_raw.capitalize()
@@ -313,7 +323,7 @@ class DiffPanelWidget(QWidget):
                 return data
             names = only if only is not None else sorted(data)
             return ", ".join(
-                f"{name}: {'(missing)' if data.get(name) is None else data[name]}" for name in names
+                f"{name}: {format_cell(name, data.get(name), price_fields)}" for name in names
             )
 
         previous, current = readable(previous), readable(current)

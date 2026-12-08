@@ -495,6 +495,7 @@ class PlumbScoutMainWindow(QMainWindow):
     def _on_scan_completed(self, result: Dict[str, Any]) -> None:
         diff = result.get("diff")
         if diff:
+            self.diff_panel.price_fields = sorted(self._config.extraction.price_fields)
             self.diff_panel.set_diff_result(diff)
             counts = diff.get("counts", {})
             self.set_status(
@@ -516,6 +517,7 @@ class PlumbScoutMainWindow(QMainWindow):
             self.history_panel.refresh_history()
 
     def _on_history_compare_requested(self, diff_result: Dict[str, Any]) -> None:
+        self.diff_panel.price_fields = sorted(self._config.extraction.price_fields)
         self.diff_panel.set_diff_result(diff_result)
         counts = diff_result.get("counts", {})
         self.set_status(
