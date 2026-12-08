@@ -114,8 +114,19 @@ class ScannerPanelWidget(QWidget):
         allow_btns.addWidget(self.btn_add_domain)
         allow_btns.addWidget(self.btn_remove_domain)
         allow_btns.addStretch(1)
+        # An empty allowlist blocks every website; say so instead of showing a blank box.
+        self.allowlist_hint = QLabel(
+            "Empty: no website can be fetched. Local HTML files always work. "
+            "Add a supplier's domain to scan its page by URL.", self)
+        self.allowlist_hint.setWordWrap(True)
+        allow_col = QVBoxLayout()
+        allow_col.addWidget(self.allowlist, 1)
+        allow_col.addWidget(self.allowlist_hint)
+        model = self.allowlist.model()
+        for signal in (model.rowsInserted, model.rowsRemoved, model.modelReset):
+            signal.connect(self._update_allowlist_hint)
         allow_row.addWidget(QLabel("Allowlist:", self))
-        allow_row.addWidget(self.allowlist, 1)
+        allow_row.addLayout(allow_col, 1)
         allow_row.addLayout(allow_btns)
         root.addLayout(allow_row)
 
@@ -475,6 +486,9 @@ class ScannerPanelWidget(QWidget):
         if host not in existing:
             self.allowlist.addItem(host)
         return host
+
+    def _update_allowlist_hint(self, *_args) -> None:
+        self.allowlist_hint.setVisible(self.allowlist.count() == 0)
 
     def _on_add_domain(self) -> None:
         domain, ok = QInputDialog.getText(self, "Add Allowlist Domain", "Domain (e.g. supplier.example.com):")

@@ -499,3 +499,14 @@ def test_first_scan_is_reported_as_a_baseline_and_a_failed_scan_updates_the_stat
     html_file.write_text("<html><body>Back soon.</body></html>", encoding="utf-8")
     assert panel.trigger_scan(save=True) is None
     assert window._status_label.text().startswith("Scan failed:")
+
+
+def test_empty_allowlist_is_explained(window: PlumbScoutMainWindow):
+    panel = window.scanner_panel
+    window.show()
+    window.tabs.setCurrentIndex(window.TAB_SCANNER)
+    panel.allowlist.clear()
+    assert panel.allowlist_hint.isVisible()
+    assert "Local HTML files always work" in panel.allowlist_hint.text()
+    panel.add_domain("supplier.example.com")
+    assert not panel.allowlist_hint.isVisible()
