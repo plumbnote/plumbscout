@@ -6,7 +6,7 @@ import re
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from html.parser import HTMLParser
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Dict, List, Optional
 
 from .config import ExtractionConfig, ConfigValidationError
 
@@ -16,41 +16,45 @@ from .config import ExtractionConfig, ConfigValidationError
 # ---------------------------------------------------------------------------
 
 
-class TableHTMLParser(HTMLParser):
-    """Minimal parser that extracts rows and cells from an HTML <table>.
+class _Table:
+    """Row/cell state of one ``<table>``; nested tables get their own."""
 
-    Handles tbody/thead/tfoot, void tags, and nested text content inside cells.
-    Header rows (inside ``<thead>`` or made only of ``<th>`` cells) are skipped,
-    so real-world tables with column titles extract cleanly. Returns a list of
-    rows, each row a list of cell text strings.
+    def __init__(self, depth: int) -> None:
+        self.depth = depth
+        self.in_tr = self.in_cell = self.in_thead = self.row_has_td = False
+        self.row: List[str] = []
+        self.cell: List[str] = []
+        self.rows: List[List[str]] = []
+
+    # HTML lets authors omit </td>, </tr> and </thead>; the next tag closes them.
+    def close_cell(self) -> None:
+        if self.in_cell:
+            self.in_cell = False
+            # Re-indented HTML and <br> must not turn "Widget B" into a different name.
+            self.row.append(" ".join("".join(self.cell).split()))
+
+    def close_row(self) -> None:
+        self.close_cell()
+        if self.in_tr:
+            self.in_tr = False
+            is_header = self.in_thead or not self.row_has_td
+            if self.row and not is_header:
+                self.rows.append(self.row)
+
+
+class TableHTMLParser(HTMLParser):
+    """Minimal parser that extracts rows and cells from every HTML ``<table>``.
+
+    Handles tbody/thead/tfoot, omitted end tags, and nested text content inside
+    cells. Each table, at any nesting depth, keeps its own rows; the text of a
+    nested table never leaks into the outer table's cell. Header rows (inside
+    ``<thead>`` or made only of ``<th>`` cells) are skipped.
     """
 
     def __init__(self):
         super().__init__()
-        # Only top-level tables hold catalogue rows. A table nested in a cell (a "SALE" badge,
-        # a layout table) is ignored, and its </table> must not end the outer one.
-        self._depth = 0
-        self._in_tr = False
-        self._in_cell = False
-        self._in_thead = False
-        self._row_has_td = False
-        self._current_row: List[str] = []
-        self._current_cell: List[str] = []
-        self._rows: List[List[str]] = []
-
-    # HTML lets authors omit </td>, </tr> and </thead>; the next tag closes them.
-    def _close_cell(self) -> None:
-        if self._in_cell:
-            self._in_cell = False
-            self._current_row.append("".join(self._current_cell).strip())
-
-    def _close_row(self) -> None:
-        self._close_cell()
-        if self._in_tr:
-            self._in_tr = False
-            is_header = self._in_thead or not self._row_has_td
-            if self._current_row and not is_header:
-                self._rows.append(self._current_row)
+        self._stack: List[_Table] = []
+        self.tables: List[_Table] = []  # document order of their opening tag
 
     # ------------------------------------------------------------------
     # Tag handling
@@ -58,68 +62,86 @@ class TableHTMLParser(HTMLParser):
     def handle_starttag(self, tag: str, attrs):  # type: ignore[override]
         tag = tag.lower()
         if tag == "table":
-            self._depth += 1
-        elif self._depth != 1:
+            table = _Table(len(self._stack) + 1)
+            self._stack.append(table)
+            self.tables.append(table)
             return
-        elif tag in ("thead", "tbody", "tfoot"):
-            self._close_row()
-            self._in_thead = tag == "thead"
+        if not self._stack:
+            return
+        t = self._stack[-1]
+        if tag in ("thead", "tbody", "tfoot"):
+            t.close_row()
+            t.in_thead = tag == "thead"
         elif tag == "tr":
-            self._close_row()
-            self._in_tr = True
-            self._row_has_td = False
-            self._current_row = []
-        elif tag in ("td", "th") and self._in_tr:
-            self._close_cell()
-            if tag == "td":
-                self._row_has_td = True
-            self._in_cell = True
-            self._current_cell = []
+            t.close_row()
+            t.in_tr, t.row_has_td, t.row = True, False, []
+        elif tag in ("td", "th") and t.in_tr:
+            t.close_cell()
+            t.row_has_td = t.row_has_td or tag == "td"
+            t.in_cell, t.cell = True, []
+        elif tag == "br" and t.in_cell:
+            t.cell.append(" ")
 
     def handle_endtag(self, tag: str):  # type: ignore[override]
         tag = tag.lower()
-        if tag == "table":
-            if self._depth == 1:
-                self._close_row()
-                self._in_thead = False
-            self._depth = max(0, self._depth - 1)
-        elif self._depth != 1:
+        if not self._stack:
             return
+        t = self._stack[-1]
+        if tag == "table":
+            t.close_row()
+            self._stack.pop()
         elif tag in ("thead", "tbody", "tfoot"):
-            self._close_row()
-            self._in_thead = False
+            t.close_row()
+            t.in_thead = False
         elif tag == "tr":
-            self._close_row()
+            t.close_row()
         elif tag in ("td", "th"):
-            self._close_cell()
+            t.close_cell()
 
     def close(self) -> None:  # page cut off mid-table: keep the rows that are complete
         super().close()
-        if self._in_cell:  # a half-received cell is not data
-            self._in_cell = self._in_tr = False
-        self._close_row()
+        for t in self._stack:
+            if t.in_cell:  # a half-received cell is not data
+                t.in_cell = t.in_tr = False
+            t.close_row()
+        self._stack = []
 
     # ------------------------------------------------------------------
     # Data handling
     # ------------------------------------------------------------------
     def handle_data(self, data: str):  # type: ignore[override]
-        if self._in_cell and self._depth == 1:
-            self._current_cell.append(data)
+        if self._stack and self._stack[-1].in_cell:
+            self._stack[-1].cell.append(data)
 
 
-def parse_html_table(html: str) -> List[List[str]]:
-    """Parse an HTML table string and return a list of rows (list of cell texts)."""
+def parse_html_tables(html: str) -> List[List[List[str]]]:
+    """Return the data rows of every ``<table>`` (any depth), one list per table, in document order."""
     parser = TableHTMLParser()
     parser.feed(html)
     parser.close()
-    return parser._rows
+    return [t.rows for t in parser.tables]
+
+
+def parse_html_table(html: str) -> List[List[str]]:
+    """Rows of the page's top-level tables, concatenated (what the preview pane shows)."""
+    parser = TableHTMLParser()
+    parser.feed(html)
+    parser.close()
+    return [row for t in parser.tables if t.depth == 1 for row in t.rows]
 
 
 # ---------------------------------------------------------------------------
 # Price parsing
 # ---------------------------------------------------------------------------
 
-_CURRENCY_SYMBOLS = {"€": "EUR", "$": "USD", "£": "GBP", "¥": "JPY", "₹": "INR", "₽": "RUB", "₺": "TRY", "₩": "KRW"}
+# A bare "$" is read as USD; Canadian, Australian etc. lists need the prefixed form or the ISO code.
+_CURRENCY_SYMBOLS = {
+    "€": "EUR", "$": "USD", "£": "GBP", "¥": "JPY", "₹": "INR", "₽": "RUB", "₺": "TRY", "₩": "KRW",
+    "US$": "USD", "R$": "BRL", "C$": "CAD", "CA$": "CAD", "A$": "AUD", "AU$": "AUD",
+    "HK$": "HKD", "NZ$": "NZD", "S$": "SGD", "MX$": "MXN",
+}
+# "5.-" / "5,-" (Swiss, German, Scandinavian lists) mean whole units with no cents.
+_NO_CENTS_RE = re.compile(r"(?<=\d)[.,]-(?!.*\d)")
 _PRICE_RE = re.compile(r"^(?P<pre>[^\d+\-.,]*)(?P<num>[+\-]?[\d.,' \u00a0\u202f]*\d)(?P<post>[^\d]*)$")
 
 
@@ -152,7 +174,7 @@ def parse_price(text: str, decimal_separator: Optional[str] = None) -> "tuple[De
 
     Raises ``ValueError`` when the cell is not a single number.
     """
-    match = _PRICE_RE.match(text.strip())
+    match = _PRICE_RE.match(_NO_CENTS_RE.sub("", text.strip(), count=1))
     if not match:
         raise ValueError(f"not a price: {text!r}")
     number = re.sub(r"[' \u00a0\u202f]", "", match.group("num"))
@@ -182,6 +204,8 @@ def parse_price(text: str, decimal_separator: Optional[str] = None) -> "tuple[De
         amount = Decimal(number)
     except InvalidOperation:
         raise ValueError(f"not a price: {text!r}") from None
+    if amount == 0:
+        amount = abs(amount)  # "-0" is zero, not a negative price
 
     label = (match.group("pre") + " " + match.group("post")).strip()
     currency: Optional[str] = None
@@ -226,6 +250,7 @@ class Extractor:
     def __init__(self, config: ExtractionConfig) -> None:
         self.config = config
         self.warnings: List[str] = []
+        self.unreadable: List[str] = []  # warnings for rows/tables that could not be read
         self._validate_config()
 
     # ------------------------------------------------------------------
@@ -260,22 +285,91 @@ class Extractor:
         Returns a list of dicts keyed by schema field names. Raises
         ValidationError when the page cannot be trusted as a catalogue; an
         extraction never returns an empty list. Non-fatal findings (skipped
-        section rows, collapsed duplicate rows) are collected in ``self.warnings``.
+        header and section rows, collapsed duplicate rows, skipped tables) are
+        collected in ``self.warnings``; ``self.unreadable`` lists the rows and
+        tables that could not be read.
+
+        With ``table_index`` set only that table (0-based, any nesting depth) is
+        read. Otherwise every table wide enough for the column mapping is tried
+        and the ones that read as a catalogue are combined.
         """
         self.warnings: List[str] = []
-        rows = parse_html_table(html)
-        if not rows:
-            raise ValidationError("table", "", "No table rows found in HTML")
+        self.unreadable: List[str] = []  # rows or tables that could not be read; more than last time is suspicious
+        tables = parse_html_tables(html)
+        seen: Dict[str, Dict[str, Any]] = {}
+        index = self.config.table_index
+        if index is not None:
+            if index >= len(tables):
+                raise ValidationError("table", str(index),
+                                      f"table_index {index} not found: the page has {len(tables)} table(s)")
+            return self._extract_rows(tables[index], seen, "")
 
+        with_rows = [(i, rows) for i, rows in enumerate(tables) if rows]
+        if not with_rows:
+            raise ValidationError("table", "", "No table rows found in HTML")
+        # Only tables wide enough for the column mapping can be the catalogue; a nested badge or a
+        # one-column layout cell cannot. If none is, keep them all so the error names the cause.
+        needed = 1 + max(self.config.column_indexes.get(n, i) for i, n in enumerate(self.config.schema))
+        candidates = [(i, rows) for i, rows in with_rows if any(len(r) >= needed for r in rows)] or with_rows
+        if len(candidates) == 1:
+            return self._extract_rows(candidates[0][1], seen, "")
+
+        # Several tables (navigation, layout, the price list nested inside a layout table, or a
+        # catalogue split per category): keep every table that reads as a catalogue.
+        records: List[Dict[str, Any]] = []
+        failures: List[ValidationError] = []
+        for i, rows in candidates:
+            prefix = f"Table {i + 1}: "
+            try:
+                records.extend(self._extract_rows(rows, seen, prefix))
+            except ValidationError as exc:
+                failures.append(exc)
+                self._unreadable(f"{prefix}skipped, not a catalogue table ({exc.message})")
+        if not records:
+            first = failures[0]
+            first.message += (f" (the page has {len(candidates)} tables and none matched the schema; "
+                              f"set table_index to pick one)")
+            raise first
+        return records
+
+    def _unreadable(self, message: str) -> None:
+        self.warnings.append(message)
+        self.unreadable.append(message)
+
+    def _looks_like_header(self, row_cells: List[str]) -> bool:
+        """True when no numeric column of this row holds a number: column titles in <td> cells."""
+        numeric = [(n, t) for n, t in self.config.schema.items() if t != "str"]
+        if not numeric:
+            return False
+        for name, field_type in numeric:
+            col = self.config.column_indexes.get(name, list(self.config.schema).index(name))
+            text = row_cells[col] if col < len(row_cells) else ""
+            if not text.strip():
+                return False
+            try:
+                self._validate_field(name, field_type, text)
+                return False
+            except ValidationError:
+                continue
+        return True
+
+    def _extract_rows(self, rows: List[List[str]], seen: Dict[str, Dict[str, Any]],
+                      prefix: str) -> List[Dict[str, Any]]:
         field_names = list(self.config.schema.keys())
         records: List[Dict[str, Any]] = []
-        seen: Dict[str, Dict[str, Any]] = {}
+        first_data_row = True
 
         for row_no, row_cells in enumerate(rows, start=1):
             # A single-cell row in a multi-column catalogue is a section heading (colspan), not a product.
             if len(row_cells) == 1 and len(field_names) > 1:
-                self.warnings.append(f"Row {row_no} skipped: section heading '{row_cells[0][:60]}'")
+                self._unreadable(f"{prefix}Row {row_no} skipped: section heading '{row_cells[0][:60]}'")
                 continue
+            if first_data_row:
+                first_data_row = False
+                if self._looks_like_header(row_cells):
+                    self.warnings.append(f"{prefix}Row {row_no} skipped: header row "
+                                         f"({' | '.join(c[:20] for c in row_cells[:6])})")
+                    continue
             record: Dict[str, Any] = {}
             for field_idx, field_name in enumerate(field_names):
                 # Determine the column index for this field (column_indexes override or positional)
@@ -284,7 +378,7 @@ class Extractor:
                     raise ValidationError(
                         field_name,
                         f"Row has insufficient cells ({len(row_cells)})",
-                        f"Row {row_no}: missing cell at index {idx} for field '{field_name}' "
+                        f"{prefix}Row {row_no}: missing cell at index {idx} for field '{field_name}' "
                         f"(the row has {len(row_cells)} cells; has the catalogue layout changed?)",
                     )
                 cell_text = row_cells[idx]
@@ -293,7 +387,7 @@ class Extractor:
                 try:
                     value = self._validate_field(field_name, field_type, cell_text)
                 except ValidationError as exc:
-                    exc.message = f"Row {row_no}: {exc.message}"
+                    exc.message = f"{prefix}Row {row_no}: {exc.message}"
                     raise
                 if isinstance(value, tuple):  # price with a currency symbol or code
                     value, currency = value
@@ -306,7 +400,7 @@ class Extractor:
                 val = record.get(req)
                 if val is None or val == "":
                     raise ValidationError(req, str(record.get(req, "")),
-                                          f"Row {row_no}: required field '{req}' is missing or empty")
+                                          f"{prefix}Row {row_no}: required field '{req}' is missing or empty")
 
             # Unique key generation – JSON list for composite, plain value for single
             key_parts: List[str] = []
@@ -317,7 +411,7 @@ class Extractor:
                 part = str(value).strip()
                 if not part:
                     raise ValidationError(field, str(value),
-                                          f"Row {row_no}: unique key field '{field}' is empty")
+                                          f"{prefix}Row {row_no}: unique key field '{field}' is empty")
                 key_parts.append(part)
             if len(key_parts) == 1:
                 unique_key = key_parts[0]  # Single field: plain value
@@ -325,12 +419,12 @@ class Extractor:
                 unique_key = json.dumps(key_parts)  # Composite: JSON list, not pipe join
             if unique_key in seen:
                 if seen[unique_key] == record:
-                    self.warnings.append(f"Row {row_no} skipped: exact duplicate of '{unique_key}'")
+                    self.warnings.append(f"{prefix}Row {row_no} skipped: exact duplicate of '{unique_key}'")
                     continue
                 # Two different rows for one key: picking either would report a change that never happened.
                 raise ValidationError(
                     "unique_key", unique_key,
-                    f"Row {row_no}: duplicate unique key '{unique_key}' with different values. "
+                    f"{prefix}Row {row_no}: duplicate unique key '{unique_key}' with different values. "
                     f"Add another column to unique_key_fields so every product is identified uniquely.",
                 )
             seen[unique_key] = dict(record)
@@ -359,6 +453,19 @@ class Extractor:
         # An empty numeric cell is a missing value, not a malformed one ("required" is checked by the caller).
         if not value.strip():
             return None
+        # Every price, whatever its numeric type, gets currency and separator handling.
+        if is_price and field_type in ("int", "float"):
+            try:
+                dec, currency = parse_price(value, self.config.decimal_separator)
+            except ValueError:
+                raise ValidationError(field_name, value, f"Expected {field_type} price, got '{value}'")
+            if dec < 0:
+                raise ValidationError(field_name, value, f"Value for '{field_name}' must be non-negative")
+            if field_type == "int":
+                if dec != dec.to_integral_value():
+                    raise ValidationError(field_name, value, f"Expected integer, got '{value}'")
+                return int(dec), currency
+            return float(dec), currency
         # Integer type
         if field_type == "int":
             try:
