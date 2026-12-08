@@ -24,6 +24,9 @@ Prepared, not yet tagged or published.
   page); `1` only for a fired alert with `--fail-on-alert`. The GitHub Actions recipe branches on it.
 - If a config file is used and its history folder is empty but the working directory has an old
   `.history/`, `scan` and `watch` print a warning that says where the old snapshots are.
+- **Exit codes follow the table shared by all Plumb apps** (README, "Exit codes"). The only change
+  here: `plumbscout demo` exits `2` (was `1`) when the demo itself fails, so `1` always means that an
+  alert fired.
 - `history --json` exports a list of `{id, created_at, records}` instead of one flat record list.
 
 ### Added

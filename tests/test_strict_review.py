@@ -357,3 +357,17 @@ def test_f10_legacy_cwd_history_is_pointed_out(tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
     cli._config_from_args(argparse.Namespace(config=tmp_path / "cfg" / "scout.json"))
     assert "older version" in capsys.readouterr().err
+
+
+def test_demo_failure_exits_2_not_1(tmp_path, monkeypatch):
+    # 1 means "an alert fired"; a demo whose safety net failed is "could not do it".
+    import plumbscout.demo as demo
+
+    real = demo.run_scan_workflow
+
+    def accept_the_broken_page(path, cfg, *a, **k):
+        # Only the broken page is let through; the earlier scans stay real.
+        return {"snapshot_id": "x"} if "site-down" in str(path).lower() else real(path, cfg, *a, **k)
+
+    monkeypatch.setattr(demo, "run_scan_workflow", accept_the_broken_page)
+    assert demo.run_demo(tmp_path / "out") == 2
