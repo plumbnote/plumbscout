@@ -48,15 +48,16 @@ supplier catalogues: plumbing, electrical, hardware, parts, B2B distribution.
 - 🧩 **Template gallery.** Five ready-made layouts (SKU + price, named catalogue,
   multi-currency, tiered wholesale, BOM parts), applied in one click.
 - 🔒 **Allowlist-only scanner.** Fetches only domains you approve, validates every redirect
-  before contact, paces requests, and caches to disk (offline and refresh modes).
+  before contact, paces requests, and keeps a disk cache for offline re-runs.
 - 📊 **Price Diff table.** KPI counters, colour-coded rows, `Decimal` deltas and % change, filter
   and search. Export to **JSON, CSV, Markdown or HTML**. Exports are formula-injection and XSS safe.
 - 🚨 **Alert rules.** Flag price rises, drops, removals or additions above your thresholds, live in
   the app and as exit codes in the CLI.
 - ⏱️ **Scheduled scans.** `plumbscout watch` re-scans on an interval and posts to **Slack, Discord or
   any webhook**. The desktop app has an auto-scan timer with tray notifications.
-- 🕓 **Snapshot history.** Every scan is an atomic, UUID-named snapshot. Browse, inspect, compare
-  any two, and export the full history.
+- 🕓 **Snapshot history.** Every scan that finds a change is saved as an atomic, UUID-named
+  snapshot (identical re-scans are not stored again). Browse, inspect, compare any two, and export
+  the full history. The newest 200 snapshots are kept by default (`keep_snapshots`).
 - ⌨️ **Keyboard-first.** `Ctrl+K` command palette, `Ctrl+R` scan, `Ctrl+Z / Ctrl+Y` undo/redo,
   dark/light themes, remembered layout.
 - 📦 **Ships everywhere.** One-line installers, `pipx`/`uv` friendly, and a standalone Windows
@@ -78,7 +79,8 @@ curl -fsSL https://raw.githubusercontent.com/plumbnote/plumbscout/main/install.s
 
 The installer uses `pipx` if you have it, then `uv`, then a private virtualenv. It never needs
 admin or sudo, never edits your shell profile, and never runs a downloaded binary. On Windows it
-also adds a **PlumbScout** Start Menu shortcut. Requires Python 3.10+.
+also adds a **PlumbScout** Start Menu shortcut when it installs into its private virtualenv
+(not with pipx or uv). Requires Python 3.10+.
 
 <details>
 <summary>Other ways to install</summary>
@@ -180,10 +182,13 @@ plumbscout watch https://supplier.example.com/prices --config scout.json \
 - If a scan fails (site down, layout changed), the webhook gets one "scan FAILED" message and
   one more when it works again, whatever `--notify-on` says. It is not repeated every interval.
   A webhook or report that cannot be written is logged and the watch keeps running.
-- `--fail-on-alert` stops and exits `1` when a rule fires. Use it in cron or CI.
+- `--fail-on-alert` stops and exits `1` when a rule fires. Use it in cron or CI. Any other
+  failure (bad config, unreachable site, broken page) exits `2`, so a script can tell them apart.
 - `--report latest.md` rewrites a JSON, CSV, Markdown, HTML or plain-text report after every run.
-- `watch` always fetches the live page. A one-off `scan` of a URL reuses the disk cache if there
-  is one (and says so); add `--refresh` to fetch again.
+- `scan` and `watch` always fetch the live page. `scan --offline` re-reads the last cached copy
+  instead (`--refresh` is still accepted and changes nothing).
+- The report and alerts are written before anything is printed, so a console that cannot show a
+  product name never loses them.
 
 Alert thresholds can live in your config so every run uses them:
 
@@ -201,7 +206,8 @@ Alert thresholds can live in your config so every run uses them:
 **Run it free on GitHub Actions:** copy
 [`examples/github-actions-price-watch.yml`](examples/github-actions-price-watch.yml) into your
 repo. It scans on a schedule, commits the snapshot history, and fails the run (so GitHub emails
-you) when a price alert fires.
+you) when a price alert fires. Exit code `1` (alert) and `2` (the scan itself failed) get different
+messages.
 
 ## The desktop app
 
@@ -227,17 +233,18 @@ thread, so the UI never freezes on a slow supplier.
 | `plumbscout diff OLD NEW [--config F] [--report F]` | Compare two catalogue pages directly; snapshot history is not read or written |
 | `plumbscout watch SOURCE --every 6h [--webhook URL] [--max-runs N]` | Scheduled scans with alerts and notifications |
 | `plumbscout templates [ID]` | List built-in layouts, or print one as a ready config |
-| `plumbscout history [--json \| --csv] [--config F]` | List or export every snapshot |
+| `plumbscout history [--json \| --csv] [--config F]` | List or export every snapshot (`--json`: a list of `{id, created_at, records}`, oldest first) |
 | `plumbscout compare FIXTURE [--previous SNAPSHOT]` | Compare a fixture against a snapshot |
 | `plumbscout extract FIXTURE` | Extract records from a fixture to JSON |
 | `plumbscout init` | Print a default config |
-| `plumbscout cache --clear` | Delete PlumbScout cache entries (only its own SHA-256 files) |
+| `plumbscout cache --clear [--config F]` | Delete PlumbScout cache entries (only its own SHA-256 files) |
 | `plumbscout gui` | Open the desktop app |
 
 Alert flags on `scan` and `watch`: `--max-rise PCT`, `--max-drop PCT`, `--max-removed N`,
 `--max-added N` (`0` disables a rule). A currency change or a price that disappears always raises
-an alert. Exit codes: `0` OK, `1` alert fired with `--fail-on-alert`,
-`2` usage or input error.
+an alert, and so does a scan in which more than half of the known products change price at once
+(often a currency or VAT switch on the supplier's side). Exit codes: `0` OK, `1` alert fired with
+`--fail-on-alert`, `2` usage, config or input error (including a scan that failed).
 
 <details>
 <summary>Full config reference</summary>
@@ -255,8 +262,8 @@ an alert. Exit codes: `0` OK, `1` alert fired with `--fail-on-alert`,
   "pacing_delay": 1.0,
   "cache_dir": ".cache",
   "history_dir": ".history",
-  "export_formats": ["json", "csv"],
-  "deterministic_reporting": true,
+  "keep_snapshots": 200,
+  "table_index": null,
   "timeout": 30,
   "max_response_bytes": 10485760,
   "allow_private_hosts": false,
@@ -281,6 +288,17 @@ an alert. Exit codes: `0` OK, `1` alert fired with `--fail-on-alert`,
   Set the option for any catalogue that writes thousands with a dot.
 - A price field that is not in `required_fields` may be empty: the row is kept and you get a
   "price is no longer listed" alert when a price disappears.
+- Relative `cache_dir` and `history_dir` are resolved against the **config file's folder**, not
+  the folder you run the command from. Before 1.2.0 they followed the working directory: if you
+  ran scans from another folder, move that `.history/` next to the config (or set an absolute path).
+- `keep_snapshots` (default 200) prunes the oldest snapshots after each save; `0` keeps all.
+- `table_index` (0-based, counting nested tables in document order) reads only that table.
+- Allowlist entries are normalised: case, a trailing dot, a pasted `https://` URL or path, and
+  internationalised names (`bücher.example` = `xn--bcher-kva.example`) all match.
+- A bare `$` is read as USD. Prefixed dollars such as `C$`, `A$`, `R$` and `US$` map to their own
+  currency codes.
+- Config values are type-checked: a wrong type (`"enabled": "false"`, a list where a mapping is
+  expected, a negative threshold) is an error that names the key, never silently ignored.
 - Use one `history_dir` per supplier. Two catalogues sharing a history would be compared with
   each other (PlumbScout refuses that as a mass removal).
 - Duplicate rows: exact repeats are collapsed with a warning. The same key with different values
@@ -332,16 +350,19 @@ supplier's static or export URL.
 allowlists, pacing, caching and a 10-second minimum watch interval keep it polite. Respect each
 site's terms.
 
-**Which rows does it read?** Every data row (`<tr>` with `<td>` cells) inside the page's
-top-level `<table>` elements; a table nested inside a cell is ignored. Header rows (`<thead>` or
-all-`<th>` rows) are skipped automatically, and so are single-cell section headings. If more rows
-are skipped than in the previous scan and products went missing, the alert says so. Use
-column indexes to pick columns. If a page has several unrelated tables, save just the price list
-or point PlumbScout at the supplier's export page. A per-table selector is on the
-[roadmap](CHANGELOG.md).
+**Which rows does it read?** Every data row (`<tr>` with `<td>` cells) of every `<table>` on the
+page, nested ones included, that is wide enough for your column mapping. Tables that do not read as
+a catalogue (navigation, layout) are skipped with a warning. Header rows (`<thead>`, all-`<th>`
+rows, or a first row whose number columns hold column titles) are skipped automatically, and so
+are single-cell section headings. Cell text has its whitespace collapsed and `<br>` read as a
+space. If more rows are skipped than in the previous scan and products went missing, the alert says
+so. If the page has several tables that all look like price lists, set `table_index` to pick one.
 
-**Where is my data?** In `.history/` (snapshots) and `.cache/` next to your config, or wherever
-`history_dir` and `cache_dir` point. UI preferences are stored with Qt `QSettings`.
+**Where is my data?** For the CLI, in `.history/` (snapshots) and `.cache/` next to your config,
+or wherever `history_dir` and `cache_dir` point. The desktop app, when no config is loaded, keeps
+them in your user data folder (on Windows `%APPDATA%\Plumbnote\PlumbScout`); before 1.2.0 it
+used the folder it was started from, so move an old `.history/` there to keep it. UI preferences
+are stored with Qt `QSettings`.
 
 ## Contributing
 

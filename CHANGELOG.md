@@ -9,6 +9,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Prepared, not yet tagged or published.
 
+### Upgrade notes
+
+- **Relative `history_dir` and `cache_dir` now follow the config file's folder**, not the working
+  directory. If you ran scans from another folder, move that `.history/` next to the config.
+- **The desktop app without a loaded config stores history and cache in the user data folder**
+  (Windows: `%APPDATA%\Plumbnote\PlumbScout`) instead of the folder it was started from.
+- **Cell whitespace is now collapsed**: a line break plus indentation inside a cell becomes one
+  space, and `<br>` is a space. The first scan after upgrading may show one-time name changes on
+  such rows.
+- **`scan` always fetches the live page**; use `--offline` to re-read the cache. `--refresh` is
+  kept for compatibility and does nothing.
+- **Exit code `2` for every non-alert failure** (bad or unreadable config, failed fetch, broken
+  page); `1` only for a fired alert with `--fail-on-alert`. The GitHub Actions recipe branches on it.
+- `history --json` exports a list of `{id, created_at, records}` instead of one flat record list.
+
 ### Added
 
 - `plumbscout demo`: an offline end-to-end demo on two bundled sample supplier catalogues. It runs
@@ -22,6 +37,12 @@ Prepared, not yet tagged or published.
 - Optional price fields may be empty; section-heading rows (single `colspan` cell) are skipped
   with a warning; exact duplicate rows are collapsed with a warning.
 - Config keys `timeout`, `max_response_bytes` and `allow_private_hosts`.
+- Config key `decimal_separator` (`","` or `"."`) to remove number-format guessing. Without it,
+  `0,125` is now read as 0.125 (it was 125).
+- Only known symbols and ISO 4217 codes count as a currency; `12.50 net` is rejected.
+- A `rows_skipped` alert when more rows were skipped than in the previous scan and products are
+  missing: the removals may be rows that could not be read.
+- Config keys `table_index` (pick one table on a page with several) and `keep_snapshots`.
 
 ### Changed
 
@@ -37,6 +58,8 @@ Prepared, not yet tagged or published.
   (`+3.10`, `+14.22%`), so the price columns no longer scroll off screen.
 - Alert rules are not evaluated on the first scan of a `watch` (there is nothing to compare with).
 - Project links moved from `stepan4002` to the `plumbnote` GitHub organisation.
+- `pyproject.toml` reads the version from `plumbscout/__init__.py`; the classifier is now
+  `4 - Beta`.
 
 ### Fixed
 
@@ -50,7 +73,7 @@ Prepared, not yet tagged or published.
 - Catalogue URLs were logged and sent to the webhook with their credentials and query string.
 - Local HTML files with a UTF-8 byte-order mark are read correctly.
 - A table nested inside a cell ended the outer table, so every row after it was dropped and
-  reported as removed. Only top-level tables are read now, and omitted `</td>` / `</tr>` tags no
+  reported as removed. Each table is now parsed separately, and omitted `</td>` / `</tr>` tags no
   longer lose rows.
 - A failing `watch` only wrote to stderr. The webhook now gets one message when scans start
   failing and one when they recover.
@@ -58,15 +81,6 @@ Prepared, not yet tagged or published.
 - A server trickling bytes could stall a fetch for ever; `timeout` now also bounds the whole
   download.
 - The private-address check now also unwraps 6to4, NAT64, Teredo and IPv4-compatible IPv6.
-
-### Added in review
-
-- Config key `decimal_separator` (`","` or `"."`) to remove number-format guessing. Without it,
-  `0,125` is now read as 0.125 (it was 125).
-- Only known symbols and ISO 4217 codes count as a currency; `12.50 net` is rejected.
-- A `rows_skipped` alert when more rows were skipped than in the previous scan and products are
-  missing: the removals may be rows that could not be read.
-
 - "Latest snapshot" could pick an older snapshot when two scans were saved in the same clock tick
   (Windows) or when a committed `.history/` was checked out fresh (GitHub Actions recipe), so a
   scan could be diffed against the wrong baseline. Snapshots now order by a strictly increasing
@@ -74,10 +88,45 @@ Prepared, not yet tagged or published.
 - Config files saved with a byte-order mark (what Windows PowerShell's `>` writes, as in the
   README's `plumbscout templates named_catalogue > scout.json`) failed with "Invalid JSON", and
   their `alerts` block was silently ignored. UTF-8 and UTF-16 BOMs are now accepted.
+- A product name the console cannot encode (for example on a Windows cp1252 console) crashed
+  `scan` after the snapshot was saved and before the report and alerts were written. Output now
+  replaces such characters, and the report and alerts are written before anything is printed.
+- Header rows written with `<td>` cells, and catalogues nested inside a layout table, were read
+  wrongly or not at all. Every table on the page is now considered, non-catalogue tables are
+  skipped with a warning, and the new `table_index` key picks one table explicitly.
+- Config files are type-checked (wrong types, negative thresholds and invalid alert rules are
+  errors naming the key) and invalid alert rules are no longer silently ignored.
+- Saving a config from the desktop app dropped the `alerts` block and any other keys it does not
+  edit. Unknown keys are now kept.
+- Identical re-scans are no longer stored as new snapshots; history is pruned to the newest
+  `keep_snapshots` (default 200, `0` keeps all); the latest snapshot is found through a `LATEST`
+  pointer instead of reading every file.
+- Allowlist entries are normalised (case, trailing dot, pasted URL, internationalised names).
+- Slack and Discord messages escape `<`, `>`, `&` and `@`, and Discord payloads disable mentions,
+  so scraped text cannot ping `@everyone` or a channel.
+- Markdown reports escape link and image syntax and other Markdown characters in scraped text.
+- Saved HTML pages in Windows-1252 or with a `<meta charset>` are decoded instead of failing.
+- More price formats: `US$`, `C$`, `A$`, `R$` and similar prefixed dollars, `5.-` / `5,-`, `-0`,
+  and currency handling for `int` and `float` price fields.
+- An alert fires when more than half of the known products change price in one scan.
+- Redirects from `https` to plain `http` are refused; the cache stores the redacted URL.
+- `cache` without `--clear` is a usage error and no longer creates a directory; `compare` rejects a
+  previous-snapshot file of the wrong shape.
+- An unbounded `watch` no longer keeps every run's result in memory.
+- The price-missing alert formats the old price like the report (`6.90`, not `6.9`).
+- Section-heading detection for the `rows_skipped` alert no longer depends on message wording.
+- `datetime.utcnow()` (deprecated in Python 3.12) is no longer used.
+- Desktop app: status colours meet WCAG AA contrast in both themes; shorter tab titles; the
+  decimal separator can be set in the Schema Mapper; the demo uses the bundled sample catalogues.
+- `build.ps1` uses the project virtualenv, pins PyInstaller and leaves out unused Qt modules
+  (the one-folder build went from about 248 MB to about 93 MB in a local build).
+- The release workflow publishes a versioned `PlumbScout-v<version>-windows-x64.exe` with a
+  `SHA256SUMS.txt`, reads the version from one place, and limits write permission to the publish
+  job. `plumbscout-gui` is installed as a GUI script (no console window on Windows).
+- CI runs ruff and builds, installs and runs the wheel.
 
 ### Planned
 
-- Per-table selector for pages with several `<table>` elements.
 - PyPI release (`pipx install plumbscout`).
 - Signed Windows installer and macOS app bundle.
 
@@ -127,7 +176,8 @@ Prepared, not yet tagged or published.
   smaller install. A full `PySide6` install still satisfies it.
 - Package metadata now uses an SPDX license expression (`setuptools>=77`) and includes keywords,
   classifiers and project URLs.
-- CI tests Python 3.10–3.13 on Linux, Windows and macOS and verifies both installers.
+- CI tests Python 3.10–3.13 on Linux and Python 3.12 on Windows and macOS, and verifies both
+  installers.
 
 ## [1.0.0] - 2026-11-26
 
