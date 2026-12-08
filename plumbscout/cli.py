@@ -8,13 +8,14 @@ from pathlib import Path
 
 from . import __version__
 from .alerts import AlertRules, evaluate_diff_alerts
-from .config import PlumbScoutConfig, ConfigValidationError, read_config_json
+from .config import PlumbScoutConfig, ConfigValidationError, config_to_dict, load_config, read_config_json
 from .diff_service import (
     compute_detailed_diff,
     export_diff_text,
     extract_for_snapshot,
     read_source,
     run_scan_workflow,
+    save_scan,
 )
 from .extraction import Extractor, ValidationError
 from .retrieval import Retriever, RetrievalError, redact_url
@@ -33,8 +34,6 @@ DEFAULT_CONFIG = {
     "pacing_delay": 1.0,
     "cache_dir": Path(".cache"),
     "history_dir": Path(".history"),
-    "export_formats": ["json", "csv"],
-    "deterministic_reporting": True,
 }
 
 
@@ -46,21 +45,7 @@ def _fail(message: str, code: int = 2) -> int:
 def _cmd_init(args) -> int:
     """Print a flat, loader-compatible configuration JSON."""
     cfg = PlumbScoutConfig.from_dict(dict(DEFAULT_CONFIG))
-    flat = {
-        "schema": cfg.extraction.schema,
-        "required_fields": sorted(cfg.extraction.required_fields),
-        "price_fields": sorted(cfg.extraction.price_fields),
-        "unique_key_fields": sorted(cfg.extraction.unique_key_fields),
-        "column_indexes": cfg.extraction.column_indexes,
-        "allowlist": sorted(cfg.retrieval.allowlist),
-        "max_redirects": cfg.retrieval.max_redirects,
-        "pacing_delay": cfg.retrieval.pacing_delay,
-        "cache_dir": str(cfg.retrieval.cache_dir) if cfg.retrieval.cache_dir else "",
-        "history_dir": str(cfg.snapshot.history_dir),
-        "export_formats": sorted(cfg.snapshot.export_formats),
-        "deterministic_reporting": cfg.snapshot.deterministic_reporting,
-    }
-    print(json.dumps(flat, indent=2))
+    print(json.dumps(config_to_dict(cfg), indent=2))
     return 0
 
 
@@ -79,7 +64,7 @@ def _cmd_extract(args) -> int:
     if not args.fixture.exists():
         return _fail(f"Error: fixture file not found: {args.fixture}")
     try:
-        data = json.loads(args.fixture.read_text(encoding="utf-8"))
+        data = read_config_json(args.fixture)
         cfg = PlumbScoutConfig.from_dict(data)
         extractor = Extractor(cfg.extraction)
         table_html = data.get("table", "")
@@ -107,7 +92,7 @@ def _cmd_compare(args) -> int:
     if not args.fixture.exists():
         return _fail(f"Error: fixture file not found: {args.fixture}")
     try:
-        data = json.loads(args.fixture.read_text(encoding="utf-8"))
+        data = read_config_json(args.fixture)
         cfg = PlumbScoutConfig.from_dict(data)
         extractor = Extractor(cfg.extraction)
         table_html = data.get("table", "")
@@ -121,7 +106,7 @@ def _cmd_compare(args) -> int:
             prev_path = Path(args.previous)
             if not prev_path.exists():
                 return _fail(f"Error: previous snapshot not found: {prev_path}")
-            prev_data = json.loads(prev_path.read_text(encoding="utf-8"))
+            prev_data = read_config_json(prev_path)
             # Accept either a native snapshot object {id, records} or a plain list
             if isinstance(prev_data, dict) and "records" in prev_data:
                 prev_list = prev_data.get("records", [])
@@ -130,6 +115,10 @@ def _cmd_compare(args) -> int:
             else:
                 return _fail("Error: unsupported previous snapshot format "
                              "(expected a list of records or an object with 'records')")
+            if not isinstance(prev_list, list) or not all(
+                isinstance(rec, dict) and isinstance(rec.get("data", {}), dict) for rec in prev_list
+            ):
+                return _fail("Error: previous snapshot records must be objects with 'unique_key' and 'data'")
             for rec in prev_list:
                 previous_records.append({
                     "unique_key": rec.get("unique_key", ""),
@@ -176,11 +165,13 @@ def _cmd_history(args) -> int:
 
 
 def _cmd_cache(args) -> int:
-    cfg = PlumbScoutConfig.from_dict(dict(DEFAULT_CONFIG))
-    retriever = Retriever(cfg.retrieval)
-    if args.clear:
-        retriever.clear_cache()
-        print("Cache cleared.")
+    if not args.clear:
+        return _fail("Error: nothing to do; use 'plumbscout cache --clear [--config F]'")
+    cfg = _config_from_args(args)
+    if cfg.retrieval.cache_dir is None:
+        return _fail("Error: this config has no cache_dir")
+    removed = Retriever(cfg.retrieval).clear_cache()
+    print(f"Cache cleared ({removed} file(s) removed from {cfg.retrieval.cache_dir}).")
     return 0
 
 
@@ -192,22 +183,28 @@ def _print_alerts(violations) -> None:
 def _cmd_scan(args) -> int:
     """Scan local HTML or URL, compare against latest snapshot, persist new snapshot, export report."""
     cfg = _config_from_args(args)
+    rules = _alert_rules_from_args(args)
     try:
+        # A manual scan reads the live page; the cache is only for --offline.
         result = run_scan_workflow(
-            args.source, cfg, offline=args.offline, refresh=args.refresh,
+            args.source, cfg, offline=args.offline, refresh=not args.offline, save=False,
             allow_mass_removal=args.allow_mass_removal,
         )
     except RetrievalError as e:
         return _fail(f"Failed to fetch {redact_url(args.source)}: {e}")
     except FileNotFoundError as e:
         return _fail(str(e))
-    for warning in result["warnings"]:
-        print(f"warning: {warning}", file=sys.stderr)
-    if result["from_cache"] and not args.offline:
-        print("Note: used the cached copy of this page; pass --refresh to fetch it again.")
 
+    # Report and alerts come before the snapshot is saved and before anything is printed: if
+    # either fails, the change is still unsaved and the next scan reports it again.
     detailed = result["diff"]
     has_previous = result["previous_snapshot_id"] is not None
+    report_path = write_report(detailed, args.report) if args.report else None
+    violations = evaluate_diff_alerts(detailed, rules) if has_previous else []
+    save_scan(result, cfg)
+
+    for warning in result["warnings"]:
+        print(f"warning: {warning}", file=sys.stderr)
     if has_previous:
         summary = {k: detailed[k] for k in ("added", "changed", "removed")}
         summary["counts"] = {k: detailed["counts"][k] for k in ("added", "changed", "removed")}
@@ -215,12 +212,12 @@ def _cmd_scan(args) -> int:
         print(export_diff_text(detailed, cfg.extraction.price_fields), end="")
     else:
         print("No previous snapshot found - this is the first snapshot.")
-    print(f"Saved new snapshot with ID {result['snapshot_id']}")
-
-    if args.report:
-        print(f"Wrote report to {write_report(detailed, args.report)}")
-
-    violations = evaluate_diff_alerts(detailed, _alert_rules_from_args(args)) if has_previous else []
+    if result["unchanged"]:
+        print(f"No changes since snapshot {result['snapshot_id']}; nothing new saved.")
+    else:
+        print(f"Saved new snapshot with ID {result['snapshot_id']}")
+    if report_path:
+        print(f"Wrote report to {report_path}")
     _print_alerts(violations)
     return 1 if (violations and args.fail_on_alert) else 0
 
@@ -236,10 +233,11 @@ def _cmd_diff(args) -> int:
     except FileNotFoundError as e:
         return _fail(str(e))
     detailed = compute_detailed_diff(new_records, old_records, price_fields=cfg.extraction.price_fields)
-    print(export_diff_text(detailed, cfg.extraction.price_fields), end="")
-    if args.report:
-        print(f"Wrote report to {write_report(detailed, args.report)}")
+    report_path = write_report(detailed, args.report) if args.report else None
     violations = evaluate_diff_alerts(detailed, _alert_rules_from_args(args))
+    print(export_diff_text(detailed, cfg.extraction.price_fields), end="")
+    if report_path:
+        print(f"Wrote report to {report_path}")
     _print_alerts(violations)
     return 1 if (violations and args.fail_on_alert) else 0
 
@@ -256,12 +254,11 @@ def _alert_rules_from_args(args) -> AlertRules:
     data = {}
     config_path = getattr(args, "config", None)
     if config_path:
-        try:
-            raw = read_config_json(config_path)
-            if isinstance(raw, dict) and isinstance(raw.get("alerts"), dict):
-                data = dict(raw["alerts"])
-        except (OSError, ValueError):
-            data = {}
+        alerts = load_config(config_path).extras.get("alerts")
+        if alerts is not None:
+            if not isinstance(alerts, dict):
+                raise ConfigValidationError(f"{config_path}: alerts must be an object")
+            data = dict(alerts)
     for attr, key in (
         ("max_rise", "max_price_increase_pct"),
         ("max_drop", "max_price_decrease_pct"),
@@ -385,13 +382,8 @@ def _add_mass_removal_arg(parser) -> None:
 
 
 def _load_config_from_file(path: Path) -> PlumbScoutConfig:
-    try:
-        data = read_config_json(path)
-        return PlumbScoutConfig.from_dict(data)
-    except ConfigValidationError as e:
-        raise SystemExit(f"Configuration error: {e}")
-    except ValueError as e:  # JSONDecodeError and UnicodeDecodeError
-        raise SystemExit(f"Invalid JSON in {path}: {e}")
+    """Load a config; errors reach main() and exit 2, never 1 (which means "alert fired")."""
+    return load_config(path)
 
 
 def main(argv=None) -> int:
@@ -422,13 +414,15 @@ def main(argv=None) -> int:
 
     cache_parser = subparsers.add_parser("cache", help="Manage disk cache for retrievals")
     cache_parser.add_argument("--clear", action="store_true", help="Clear all cached content")
+    cache_parser.add_argument("--config", type=Path, help="Configuration JSON whose cache_dir to clear")
     cache_parser.set_defaults(func=_cmd_cache)
 
     scan_parser = subparsers.add_parser("scan", help="Scan local HTML or URL and update snapshot history")
     scan_parser.add_argument("source", help="Path to HTML file or URL")
     scan_parser.add_argument("--config", type=Path, help="Path to configuration JSON file")
     scan_parser.add_argument("--offline", action="store_true", help="Use only cached content")
-    scan_parser.add_argument("--refresh", action="store_true", help="Bypass cache and fetch fresh content")
+    scan_parser.add_argument("--refresh", action="store_true",
+                             help="Accepted for compatibility: scan always fetches the live page unless --offline")
     _add_alert_args(scan_parser)
     _add_mass_removal_arg(scan_parser)
     scan_parser.set_defaults(func=_cmd_scan)
@@ -477,6 +471,11 @@ def main(argv=None) -> int:
     gui_parser = subparsers.add_parser("gui", help="Launch the PlumbScout native Qt 6 desktop app")
     gui_parser.set_defaults(func=_cmd_gui)
 
+    # Windows consoles redirected to a file or pipe use cp1252; a scraped "→" must not crash a scan.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
+
     args = parser.parse_args(argv)
     if not args.command:
         parser.print_help()
@@ -487,10 +486,6 @@ def main(argv=None) -> int:
     except (ValidationError, ConfigValidationError, RetrievalError, ValueError, OSError) as e:
         return _fail(f"Error: {e}")
 
-
-def entrypoint() -> int:
-    """Entry point for the plumbscout console script."""
-    return main()
 
 
 if __name__ == "__main__":
