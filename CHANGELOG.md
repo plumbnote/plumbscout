@@ -22,6 +22,8 @@ Prepared, not yet tagged or published.
   kept for compatibility and does nothing.
 - **Exit code `2` for every non-alert failure** (bad or unreadable config, failed fetch, broken
   page); `1` only for a fired alert with `--fail-on-alert`. The GitHub Actions recipe branches on it.
+- If a config file is used and its history folder is empty but the working directory has an old
+  `.history/`, `scan` and `watch` print a warning that says where the old snapshots are.
 - `history --json` exports a list of `{id, created_at, records}` instead of one flat record list.
 
 ### Added
@@ -62,6 +64,13 @@ Prepared, not yet tagged or published.
   `4 - Beta`.
 
 ### Fixed
+
+- A table nested in a product cell (a "SALE" badge) or a second table such as a shipping box is no
+  longer read as extra products. A nested table is used only when no top-level table is a catalogue;
+  when several top-level tables are read, a warning names them and suggests `table_index`.
+- A first row that cannot be read as a price (for example "POA") is counted as an unreadable row, so
+  the `rows_skipped` alert can fire instead of the product vanishing silently.
+- Bare `http(s)://` and `www.` text in Markdown reports no longer turns into a live link.
 
 - Round prices were stored and shown in scientific notation (`20.00` became `2E+1`). They are now
   plain (`20`); old snapshots are read correctly and do not show up as changes.

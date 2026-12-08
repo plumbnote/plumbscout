@@ -369,8 +369,19 @@ def _add_alert_args(parser, stop_text: str = "Exit with status 1 when an alert r
 
 def _config_from_args(args) -> PlumbScoutConfig:
     if getattr(args, "config", None):
-        return _load_config_from_file(args.config)
+        cfg = _load_config_from_file(args.config)
+        _warn_legacy_history(cfg)
+        return cfg
     return PlumbScoutConfig.from_dict(dict(DEFAULT_CONFIG))
+
+
+def _warn_legacy_history(cfg: PlumbScoutConfig) -> None:
+    """Before 1.2.0 a relative history_dir followed the working directory; say where the old history is."""
+    legacy = Path(".history")
+    if not cfg.snapshot.history_dir.exists() and legacy.is_dir() and any(legacy.glob("*.json")):
+        print(f"warning: no history in {cfg.snapshot.history_dir}, but {legacy.resolve()} has snapshots "
+              "from an older version. Move it there to keep comparing, or this scan will be a first snapshot.",
+              file=sys.stderr)
 
 
 def _add_mass_removal_arg(parser) -> None:

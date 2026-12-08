@@ -283,6 +283,8 @@ def _md_escape(value: Any) -> str:
     """Scraped text as inert Markdown: no links, images, HTML, emphasis or broken table cells."""
     text = str(value if value is not None else "")
     text = text.replace("\r\n", " ").replace("\n", " ").replace("\r", " ")
+    # GitHub-flavoured Markdown links bare http(s):// and www. text; break both with a zero-width space.
+    text = re.sub(r"(?i)://|\bwww(?=\.)", lambda m: ":​//" if m.group(0) == "://" else m.group(0) + "​", text)
     return _MD_SPECIAL.sub(r"\\\1", text)
 
 

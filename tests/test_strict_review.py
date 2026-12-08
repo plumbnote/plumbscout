@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import subprocess
@@ -41,6 +42,11 @@ def _extract(html: str, **extra):
     return ex.extract_table(html), ex
 
 
+def _extract_default(html: str):
+    ex = Extractor(PlumbScoutConfig.from_dict({}).extraction)
+    return ex.extract_table(html), ex
+
+
 def _run_cli(*args, cwd: Path, env_extra=None):
     env = {**os.environ, **(env_extra or {})}
     env.pop("PYTHONUTF8", None)
@@ -71,7 +77,7 @@ def test_td_header_row_is_skipped_with_a_warning():
     records, ex = _extract(f"<table><tr><td><b>SKU</b></td><td>Name</td><td>Price</td></tr>"
                            f"{_rows(('A1', 'Pipe', '1.00'))}</table>")
     assert [r["sku"] for r in records] == ["A1"]
-    assert "header row" in ex.warnings[0] and not ex.unreadable
+    assert "header row" in ex.warnings[0] and ex.unreadable == ex.warnings[:1]
 
 
 def test_catalogue_nested_in_a_layout_table_is_found():
@@ -306,7 +312,7 @@ def test_markdown_report_neutralises_links_and_images():
     }]}
     md = export_diff_markdown(diff)
     assert "](https://evil)" not in md and "![](" not in md
-    assert "\\[click\\]\\(https://evil\\)" in md
+    assert "\\[click\\]\\(https:​//evil\\)" in md
 
 
 # PS-37 -------------------------------------------------------------------------------------
@@ -316,3 +322,38 @@ def test_history_json_keeps_snapshot_identity(tmp_path):
     first = history.save_snapshot([{"unique_key": "A", "data": {"price": "1"}}])
     exported = json.loads(history.export_json())
     assert exported[0]["id"] == first and exported[0]["records"][0]["unique_key"] == "A"
+
+
+# Review of the fixes ------------------------------------------------------------------------
+
+def test_f1_nested_badge_table_is_not_a_product_and_extra_tables_are_flagged():
+    badge = ("<table><tr><td>A1<table><tr><td>SALE</td><td>5</td></tr></table></td><td>10.00</td></tr>"
+             "<tr><td>B2</td><td>20</td></tr></table>")
+    records, _ex = _extract_default(badge)
+    assert [r["sku"] for r in records] == ["A1", "B2"]
+    cat = "<table><tr><td>A1</td><td>10.00</td></tr></table>"
+    records, ex = _extract_default(cat + "<table><tr><td>Shipping</td><td>5.00</td></tr></table>")
+    assert [r["sku"] for r in records] == ["A1", "Shipping"]
+    assert any("table_index" in w for w in ex.warnings)
+
+
+def test_f7_first_row_priced_poa_is_reported_as_unreadable():
+    records, ex = _extract_default("<table><tr><td>A1</td><td>POA</td></tr><tr><td>B2</td><td>20.00</td></tr></table>")
+    assert [r["sku"] for r in records] == ["B2"]
+    assert len(ex.unreadable) == 1 and "A1" in ex.unreadable[0]
+
+
+def test_f6_bare_urls_in_markdown_do_not_autolink():
+    from plumbscout.diff_service import _md_escape
+    out = _md_escape("see https://evil.example/x and www.evil.example and http://a.b")
+    assert "://" not in out and "www." not in out and out.count("​") == 3
+
+
+def test_f10_legacy_cwd_history_is_pointed_out(tmp_path, monkeypatch, capsys):
+    (tmp_path / "cfg").mkdir()
+    (tmp_path / "cfg" / "scout.json").write_text("{}")
+    (tmp_path / ".history").mkdir()
+    (tmp_path / ".history" / "x.json").write_text("{}")
+    monkeypatch.chdir(tmp_path)
+    cli._config_from_args(argparse.Namespace(config=tmp_path / "cfg" / "scout.json"))
+    assert "older version" in capsys.readouterr().err

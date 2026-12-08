@@ -295,7 +295,11 @@ class Extractor:
         """
         self.warnings: List[str] = []
         self.unreadable: List[str] = []  # rows or tables that could not be read; more than last time is suspicious
-        tables = parse_html_tables(html)
+        parser = TableHTMLParser()
+        parser.feed(html)
+        parser.close()
+        tables = [t.rows for t in parser.tables]
+        depths = [t.depth for t in parser.tables]
         seen: Dict[str, Dict[str, Any]] = {}
         index = self.config.table_index
         if index is not None:
@@ -316,15 +320,28 @@ class Extractor:
 
         # Several tables (navigation, layout, the price list nested inside a layout table, or a
         # catalogue split per category): keep every table that reads as a catalogue.
-        records: List[Dict[str, Any]] = []
+        # A table nested inside another one is read only when no top-level table reads as a
+        # catalogue: a "SALE" badge inside a product cell is not a product.
+        by_table: Dict[int, List[Dict[str, Any]]] = {}
         failures: List[ValidationError] = []
-        for i, rows in candidates:
-            prefix = f"Table {i + 1}: "
-            try:
-                records.extend(self._extract_rows(rows, seen, prefix))
-            except ValidationError as exc:
-                failures.append(exc)
-                self._unreadable(f"{prefix}skipped, not a catalogue table ({exc.message})")
+        for nested in (False, True):
+            if nested and by_table:
+                break
+            for i, rows in candidates:
+                if (depths[i] > 1) != nested:
+                    continue
+                prefix = f"Table {i + 1}: "
+                try:
+                    by_table[i] = self._extract_rows(rows, seen, prefix)
+                except ValidationError as exc:
+                    failures.append(exc)
+                    self._unreadable(f"{prefix}skipped, not a catalogue table ({exc.message})")
+        records = [r for i in sorted(by_table) for r in by_table[i]]
+        if len(by_table) > 1:
+            self.warnings.append(
+                f"{len(by_table)} tables were read as catalogue rows (tables {', '.join(str(i + 1) for i in sorted(by_table))}); "
+                "if one of them is not part of the price list, set table_index to pick the right one"
+            )
         if not records:
             first = failures[0]
             first.message += (f" (the page has {len(candidates)} tables and none matched the schema; "
@@ -367,8 +384,10 @@ class Extractor:
             if first_data_row:
                 first_data_row = False
                 if self._looks_like_header(row_cells):
-                    self.warnings.append(f"{prefix}Row {row_no} skipped: header row "
-                                         f"({' | '.join(c[:20] for c in row_cells[:6])})")
+                    # Counted as unreadable: a first product priced "POA" looks the same as a header,
+                    # so a growing count must reach the rows_skipped alert.
+                    self._unreadable(f"{prefix}Row {row_no} skipped: header row "
+                                     f"({' | '.join(c[:20] for c in row_cells[:6])})")
                     continue
             record: Dict[str, Any] = {}
             for field_idx, field_name in enumerate(field_names):
