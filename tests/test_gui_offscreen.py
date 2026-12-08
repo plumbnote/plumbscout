@@ -482,3 +482,20 @@ def test_history_shows_full_dates_and_money_prices(window: PlumbScoutMainWindow,
     col = [recs.horizontalHeaderItem(c).text() for c in range(recs.columnCount())].index("price")
     prices = {recs.item(r, col).text() for r in range(recs.rowCount())}
     assert prices == {"26.50", "32.00"}
+
+
+def test_first_scan_is_reported_as_a_baseline_and_a_failed_scan_updates_the_status(
+    window: PlumbScoutMainWindow, tmp_path: Path
+):
+    panel = window.scanner_panel
+    html_file = tmp_path / "list.html"
+    html_file.write_text(DEMO_HTML_V1, encoding="utf-8")
+    panel.set_source(str(html_file))
+    assert panel.trigger_scan(save=True) is not None
+    assert "first snapshot, 2 products saved as the baseline" in panel.log.toPlainText()
+    assert "added=2" not in panel.log.toPlainText()
+    assert window._status_label.text().startswith("Baseline saved: 2 products")
+
+    html_file.write_text("<html><body>Back soon.</body></html>", encoding="utf-8")
+    assert panel.trigger_scan(save=True) is None
+    assert window._status_label.text().startswith("Scan failed:")

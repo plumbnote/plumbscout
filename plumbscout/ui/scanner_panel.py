@@ -393,13 +393,21 @@ class ScannerPanelWidget(QWidget):
         for warning in result.get("warnings") or []:
             self._log(f"Warning: {warning}")
         if result.get("from_cache"):
-            self._log("Used the cached copy of this page; tick Refresh to fetch it again.")
-        self._log(
-            f"Scan finished — added={counts.get('added', 0)}, "
-            f"changed={counts.get('changed', 0)}, "
-            f"removed={counts.get('removed', 0)}"
-            + (f", snapshot={result.get('snapshot_id')}" if result.get("saved") else "")
-        )
+            self._log("Used the cached copy of this page; untick Offline Mode to fetch it again.")
+        if result.get("previous_snapshot_id") is None:
+            # Nothing to compare with yet: not "10 added", a baseline (as the CLI says).
+            self._log(
+                f"Scan finished — first snapshot, {len(result.get('records') or [])} products"
+                + (f" saved as the baseline, snapshot={result.get('snapshot_id')}" if result.get("saved") else "")
+            )
+        else:
+            self._log(
+                f"Scan finished — added={counts.get('added', 0)}, "
+                f"changed={counts.get('changed', 0)}, "
+                f"removed={counts.get('removed', 0)}"
+                + (", no changes, nothing new saved" if result.get("unchanged") else "")
+                + (f", snapshot={result.get('snapshot_id')}" if result.get("saved") and not result.get("unchanged") else "")
+            )
         self.scanCompleted.emit(result)
 
     def _on_worker_failed(self, error_message: str) -> None:

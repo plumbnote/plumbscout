@@ -216,6 +216,7 @@ class PlumbScoutMainWindow(QMainWindow):
         self.schema_mapper.fullConfigLoaded.connect(self.apply_config)
         self.schema_mapper.demoRequested.connect(self.load_demo_example)
         self.scanner_panel.scanCompleted.connect(self._on_scan_completed)
+        self.scanner_panel.scanFailed.connect(lambda message: self.set_status(f"Scan failed: {message}"))
         self.history_panel.compareRequested.connect(self._on_history_compare_requested)
 
     def _init_live_sync(self) -> None:
@@ -503,7 +504,15 @@ class PlumbScoutMainWindow(QMainWindow):
                 f"Changed: {counts.get('changed', 0)}, "
                 f"Removed: {counts.get('removed', 0)}."
             )
-            self.tabs.setCurrentIndex(self.TAB_DIFF)
+            if result.get("previous_snapshot_id") is None:
+                # A first scan has nothing to compare with: say "baseline", not "Added: 10".
+                products = len(result.get("records") or [])
+                self.set_status(
+                    f"Baseline saved: {products} products. The next scan is compared with it."
+                    if result.get("saved") else f"Dry run: {products} products read; no snapshot to compare with yet."
+                )
+            else:
+                self.tabs.setCurrentIndex(self.TAB_DIFF)
             if self.scanner_panel.last_scan_was_scheduled():
                 self.notify_scheduled_alerts(diff)
         if result.get("saved"):
