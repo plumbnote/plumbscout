@@ -205,7 +205,8 @@ def test_markdown_and_html_diff_exports_and_xss_escaping(tmp_path: Path):
     md = export_diff_markdown(diff, title="Supplier Report")
     assert "# Supplier Report" in md
     assert "| Added | Changed | Removed | Unchanged | Total |" in md
-    assert "P\\|1<script>alert(1)</script>" in md
+    # Markdown metacharacters (incl. raw HTML) are escaped so renderers show them as text.
+    assert "P\\|1\\<script\\>alert\\(1\\)\\</script\\>" in md
     assert "25.0" in md
 
     html = export_diff_html(diff, title="<script>bad</script>")

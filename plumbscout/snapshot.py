@@ -7,7 +7,7 @@ import os
 import re
 import tempfile
 import uuid
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
@@ -16,6 +16,10 @@ from .config import SnapshotConfig
 
 
 _LEGACY_SCI_RE = re.compile(r"^-?\d(\.\d+)?E\+\d+$")
+_SNAPSHOT_ID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+
+#: Name of the file holding the id of the newest snapshot, so a scan need not read every snapshot.
+LATEST_POINTER = "LATEST"
 
 
 def decimal_str(value: Decimal) -> str:
@@ -96,7 +100,8 @@ class SnapshotHistory:
         canonical_records = _canonical(records)
         # created_at orders history, so keep it strictly increasing: back-to-back saves can
         # share a clock tick on Windows.
-        created = datetime.utcnow()
+        # Naive UTC, the format every existing snapshot uses.
+        created = datetime.now(timezone.utc).replace(tzinfo=None)
         newest = self.latest_snapshot()
         if newest is not None:
             try:
@@ -122,7 +127,29 @@ class SnapshotHistory:
         finally:
             if os.path.exists(tmp_path):
                 os.remove(tmp_path)
+        self._write_pointer(snap_id)
         return snap_id
+
+    def _write_pointer(self, snap_id: str) -> None:
+        pointer = self._history_dir / LATEST_POINTER
+        tmp = pointer.with_suffix(".tmp")
+        tmp.write_text(snap_id, encoding="utf-8")
+        os.replace(tmp, pointer)
+
+    def prune(self, keep: int) -> int:
+        """Delete the oldest snapshots beyond the newest ``keep`` (0 keeps all). Returns how many."""
+        if keep <= 0 or not self._history_dir.exists():
+            return 0
+        if sum(1 for _ in self._history_dir.glob("*.json")) <= keep:  # cheap check first
+            return 0
+        removed = 0
+        for entry in self.list_snapshots()[keep:]:
+            try:
+                Path(entry["path"]).unlink()
+                removed += 1
+            except OSError:
+                pass
+        return removed
 
     # ------------------------------------------------------------------
     # Loading helpers
@@ -137,6 +164,15 @@ class SnapshotHistory:
         """
         if not self._history_dir.exists():
             return None
+        try:
+            pointed = (self._history_dir / LATEST_POINTER).read_text(encoding="utf-8").strip()
+        except (OSError, UnicodeError):
+            pointed = ""
+        if _SNAPSHOT_ID_RE.match(pointed):
+            data = _read_snapshot_file(self._history_dir / f"{pointed}.json")
+            if data is not None:
+                return data
+        # No pointer (history from before 1.2.0, or it was deleted): read them all once.
         best: Optional[Dict[str, Any]] = None
         best_key: Optional[tuple] = None
         for f in self._history_dir.glob("*.json"):
@@ -202,18 +238,15 @@ class SnapshotHistory:
         return snapshots
 
     def export_json(self) -> str:
-        """Export all snapshot records as a flat JSON array."""
-        all_records: List[Dict[str, Any]] = []
-        if not self._history_dir.exists():
-            return json.dumps(all_records, indent=2)
-        for f in sorted(self._history_dir.glob("*.json")):
-            data = _read_snapshot_file(f)
-            if data is None:
+        """Export every snapshot, oldest first, as ``[{id, created_at, records}]``."""
+        snapshots: List[Dict[str, Any]] = []
+        for entry in reversed(self.list_snapshots()):
+            data = _read_snapshot_file(Path(entry["path"]))
+            if data is None or not isinstance(data.get("records"), list):
                 continue
-            records = data.get("records", [])
-            if isinstance(records, list):
-                all_records.extend(records)
-        return json.dumps(all_records, indent=2)
+            snapshots.append({"id": data.get("id"), "created_at": data.get("created_at"),
+                              "records": data["records"]})
+        return json.dumps(snapshots, indent=2)
 
     def export_csv(self) -> str:
         """Export all snapshot records as a flattened CSV string.
@@ -325,12 +358,3 @@ def compare_records(current_records: List[Dict[str, Any]],
                    price_fields: Iterable[str] = ()) -> Dict[str, List]:
     """Module‑level convenience for change detection."""
     return SnapshotHistory.compare_records(current_records, previous_records, price_fields)
-
-
-def build_added_changed_removed_report(
-    current_table: List[Dict[str, Any]],
-    previous_table: List[Dict[str, Any]],
-    schema_fields: List[str],
-) -> str:
-    """Backward‑compatible wrapper that produces a JSON report string."""
-    return json.dumps(SnapshotHistory(SnapshotConfig()).compare_records(current_table, previous_table), indent=2)

@@ -279,8 +279,8 @@ def test_config_to_dict_round_trip():
         assert again.retrieval.pacing_delay == config.retrieval.pacing_delay
         assert again.retrieval.cache_dir == config.retrieval.cache_dir
         assert again.snapshot.history_dir == config.snapshot.history_dir
-        assert again.snapshot.export_formats == config.snapshot.export_formats
-        assert again.snapshot.deterministic_reporting is False
+        # Keys the engine does not read are carried through untouched, not dropped.
+        assert again.extras == {"export_formats": ["csv", "json"], "deterministic_reporting": False}
 
 
 def test_snapshot_listing_skips_invalid_files_and_sorts_newest_first():
@@ -307,7 +307,8 @@ def test_snapshot_listing_skips_invalid_files_and_sorts_newest_first():
         listed = history.list_snapshots()
         assert [item["id"] for item in listed] == [newer_id, older_id]
         exported = json.loads(history.export_json())
-        assert {row["unique_key"] for row in exported} == {"OLD", "NEW"}
+        assert [snap["id"] for snap in exported] == [older_id, newer_id]
+        assert {row["unique_key"] for snap in exported for row in snap["records"]} == {"OLD", "NEW"}
         csv_text = history.export_csv()
         assert "OLD" in csv_text and "NEW" in csv_text
         assert "hello" not in csv_text
