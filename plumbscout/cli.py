@@ -2,7 +2,9 @@
 
 import argparse
 import json
+import os
 import sys
+import traceback
 from decimal import Decimal
 from pathlib import Path
 
@@ -18,7 +20,7 @@ from .diff_service import (
     save_scan,
 )
 from .extraction import Extractor, ValidationError
-from .retrieval import Retriever, RetrievalError, redact_url
+from .retrieval import Retriever, RetrievalError, RetrievalPolicyError, redact_url
 from .scheduler import write_report
 from .snapshot import SnapshotHistory, compare_records, decimal_str
 
@@ -37,7 +39,22 @@ DEFAULT_CONFIG = {
 }
 
 
-def _fail(message: str, code: int = 2) -> int:
+# Exit codes shared by the Plumb apps (README, "Exit codes").
+EXIT_OK, EXIT_ALERT, EXIT_USAGE, EXIT_RUNTIME, EXIT_INTERRUPTED = 0, 1, 2, 3, 130
+
+# Errors the user can fix with a flag, a config value or an input file: exit 2.
+_USER_ERRORS = (ValidationError, ConfigValidationError, RetrievalPolicyError, ValueError,
+                FileNotFoundError, IsADirectoryError, NotADirectoryError)
+
+
+def exit_code_for(exc: BaseException) -> int:
+    """2 for usage, config and input errors; 3 for network, I/O and unexpected errors."""
+    if isinstance(exc, KeyboardInterrupt):
+        return EXIT_INTERRUPTED
+    return EXIT_USAGE if isinstance(exc, _USER_ERRORS) else EXIT_RUNTIME
+
+
+def _fail(message: str, code: int = EXIT_USAGE) -> int:
     print(message, file=sys.stderr)
     return code
 
@@ -191,7 +208,7 @@ def _cmd_scan(args) -> int:
             allow_mass_removal=args.allow_mass_removal,
         )
     except RetrievalError as e:
-        return _fail(f"Failed to fetch {redact_url(args.source)}: {e}")
+        return _fail(f"Failed to fetch {redact_url(args.source)}: {e}", exit_code_for(e))
     except FileNotFoundError as e:
         return _fail(str(e))
 
@@ -230,7 +247,7 @@ def _cmd_diff(args) -> int:
         old_records = extract_for_snapshot(read_source(args.old, cfg, refresh=True, warnings=warnings)[0], cfg)
         new_records = extract_for_snapshot(read_source(args.new, cfg, refresh=True, warnings=warnings)[0], cfg)
     except RetrievalError as e:
-        return _fail(f"Failed to fetch: {e}")
+        return _fail(f"Failed to fetch: {e}", exit_code_for(e))
     except FileNotFoundError as e:
         return _fail(str(e))
     for warning in warnings:
@@ -289,11 +306,11 @@ def _cmd_watch(args) -> int:
     cfg = _config_from_args(args)
     rules = _alert_rules_from_args(args)
     total_alerts = 0
-    last_ok = True
+    last_failure = None  # exception of the latest run, None when it worked
 
     def _on_run(run) -> None:
-        nonlocal total_alerts, last_ok
-        last_ok = run.ok
+        nonlocal total_alerts, last_failure
+        last_failure = None if run.ok else (run.exception or RuntimeError(run.error))
         if not run.ok:
             print(f"[{run.started_at}] run {run.run}: scan failed: {run.error}"
                   + (" (webhook notified)" if run.notified else ""), file=sys.stderr, flush=True)
@@ -331,10 +348,13 @@ def _cmd_watch(args) -> int:
         )
     except KeyboardInterrupt:
         print("Stopped.", flush=True)
+        return EXIT_INTERRUPTED
     if args.fail_on_alert and total_alerts:
-        return 1
+        return EXIT_ALERT
     # A bounded watch (cron, CI) whose last scan failed must not report success.
-    return 2 if (args.max_runs and not last_ok) else 0
+    if args.max_runs and last_failure is not None:
+        return exit_code_for(last_failure)
+    return EXIT_OK
 
 
 def _cmd_templates(args) -> int:
@@ -411,6 +431,8 @@ def main(argv=None) -> int:
         description="Extract supplier catalogue tables, snapshot them, and catch price changes.",
     )
     parser.add_argument("--version", action="version", version=f"plumbscout {__version__}")
+    parser.add_argument("--debug", action="store_true",
+                        help="Show the full traceback on errors (also PLUMB_DEBUG=1)")
     subparsers = parser.add_subparsers(dest="command")
 
     init_parser = subparsers.add_parser("init", help="Initialize configuration defaults")
@@ -500,10 +522,19 @@ def main(argv=None) -> int:
         parser.print_help()
         return 2
 
+    debug = args.debug or os.environ.get("PLUMB_DEBUG", "") not in ("", "0")
     try:
         return args.func(args)
-    except (ValidationError, ConfigValidationError, RetrievalError, ValueError, OSError) as e:
-        return _fail(f"Error: {e}")
+    except KeyboardInterrupt:
+        print("Interrupted.", file=sys.stderr)
+        return EXIT_INTERRUPTED
+    except Exception as e:  # noqa: BLE001 - every error becomes one line and a documented exit code
+        if debug:
+            traceback.print_exc()
+        code = exit_code_for(e)
+        known = isinstance(e, (RetrievalError, OSError)) or code == EXIT_USAGE
+        detail = str(e) if known else f"unexpected {type(e).__name__}: {e} (run with --debug for details)"
+        return _fail(f"Error: {detail}", code)
 
 
 
