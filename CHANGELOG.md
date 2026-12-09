@@ -74,6 +74,10 @@ Prepared, not yet tagged or published.
 - A first row that cannot be read as a price (for example "POA") is counted as an unreadable row, so
   the `rows_skipped` alert can fire instead of the product vanishing silently.
 - Bare `http(s)://` and `www.` text in Markdown reports no longer turns into a live link.
+- On a page with several tables, rows of a table that was then rejected (a teaser or totals table)
+  made the same products in the real price list count as duplicates, so they were dropped and
+  reported as removed, or the scan failed with a duplicate-key error.
+- `watch --max-runs N` exited `0` when its last scan failed; it now exits non-zero.
 
 - Round prices were stored and shown in scientific notation (`20.00` became `2E+1`). They are now
   plain (`20`); old snapshots are read correctly and do not show up as changes.
@@ -117,10 +121,11 @@ Prepared, not yet tagged or published.
 - Slack and Discord messages escape `<`, `>`, `&` and `@`, and Discord payloads disable mentions,
   so scraped text cannot ping `@everyone` or a channel.
 - Markdown reports escape link and image syntax and other Markdown characters in scraped text.
-- Saved HTML pages in Windows-1252 or with a `<meta charset>` are decoded instead of failing.
+- Saved HTML pages in Windows-1252 or with a `<meta charset>` are decoded instead of failing;
+  `scan` and `diff` warn when the encoding had to be guessed.
 - More price formats: `US$`, `C$`, `A$`, `R$` and similar prefixed dollars, `5.-` / `5,-`, `-0`,
   and currency handling for `int` and `float` price fields.
-- An alert fires when more than half of the known products change price in one scan.
+- An alert fires when more than half of the known products (at least 5) change price in one scan.
 - Redirects from `https` to plain `http` are refused; the cache stores the redacted URL.
 - `cache` without `--clear` is a usage error and no longer creates a directory; `compare` rejects a
   previous-snapshot file of the wrong shape.

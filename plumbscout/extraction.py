@@ -331,8 +331,11 @@ class Extractor:
                 if (depths[i] > 1) != nested:
                     continue
                 prefix = f"Table {i + 1}: "
+                # Rows of a table that is then rejected must not count as "already seen" for the next table.
+                trial = dict(seen)
                 try:
-                    by_table[i] = self._extract_rows(rows, seen, prefix)
+                    by_table[i] = self._extract_rows(rows, trial, prefix)
+                    seen = trial
                 except ValidationError as exc:
                     failures.append(exc)
                     self._unreadable(f"{prefix}skipped, not a catalogue table ({exc.message})")

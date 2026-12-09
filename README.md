@@ -253,7 +253,8 @@ Exit codes, the same in every Plumb app:
 
 Alert flags on `scan` and `watch`: `--max-rise PCT`, `--max-drop PCT`, `--max-removed N`,
 `--max-added N` (`0` disables a rule). A currency change or a price that disappears always raises
-an alert, and so does a scan in which more than half of the known products change price at once
+an alert, and so does a scan in which more than half of the known products (when there are at
+least 5) change price at once
 (often a currency or VAT switch on the supplier's side). Exit codes: `0` OK, `1` alert fired with
 `--fail-on-alert`, `2` usage, config or input error (including a scan that failed).
 

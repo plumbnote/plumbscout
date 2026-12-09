@@ -225,13 +225,16 @@ def _cmd_scan(args) -> int:
 def _cmd_diff(args) -> int:
     """Compare two catalogue pages directly, without reading or writing snapshot history."""
     cfg = _config_from_args(args)
+    warnings: list = []
     try:
-        old_records = extract_for_snapshot(read_source(args.old, cfg, refresh=True)[0], cfg)
-        new_records = extract_for_snapshot(read_source(args.new, cfg, refresh=True)[0], cfg)
+        old_records = extract_for_snapshot(read_source(args.old, cfg, refresh=True, warnings=warnings)[0], cfg)
+        new_records = extract_for_snapshot(read_source(args.new, cfg, refresh=True, warnings=warnings)[0], cfg)
     except RetrievalError as e:
         return _fail(f"Failed to fetch: {e}")
     except FileNotFoundError as e:
         return _fail(str(e))
+    for warning in warnings:
+        print(f"warning: {warning}", file=sys.stderr)
     detailed = compute_detailed_diff(new_records, old_records, price_fields=cfg.extraction.price_fields)
     report_path = write_report(detailed, args.report) if args.report else None
     violations = evaluate_diff_alerts(detailed, _alert_rules_from_args(args))
@@ -286,9 +289,11 @@ def _cmd_watch(args) -> int:
     cfg = _config_from_args(args)
     rules = _alert_rules_from_args(args)
     total_alerts = 0
+    last_ok = True
 
     def _on_run(run) -> None:
-        nonlocal total_alerts
+        nonlocal total_alerts, last_ok
+        last_ok = run.ok
         if not run.ok:
             print(f"[{run.started_at}] run {run.run}: scan failed: {run.error}"
                   + (" (webhook notified)" if run.notified else ""), file=sys.stderr, flush=True)
@@ -326,7 +331,10 @@ def _cmd_watch(args) -> int:
         )
     except KeyboardInterrupt:
         print("Stopped.", flush=True)
-    return 1 if (args.fail_on_alert and total_alerts) else 0
+    if args.fail_on_alert and total_alerts:
+        return 1
+    # A bounded watch (cron, CI) whose last scan failed must not report success.
+    return 2 if (args.max_runs and not last_ok) else 0
 
 
 def _cmd_templates(args) -> int:

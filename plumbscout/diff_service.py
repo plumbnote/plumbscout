@@ -20,6 +20,8 @@ _STATUS_RANK = {"changed": 0, "added": 1, "removed": 2}
 #: A scan that loses more than this share of the previously known products is treated as a
 #: broken extraction (changed layout, partial page, wrong catalogue), not as real removals.
 MASS_REMOVAL_FRACTION = 0.5
+# Below this many known products "most prices changed" is a normal update, not a sign of a shifted column.
+MASS_PRICE_CHANGE_MIN_KNOWN = 5
 
 
 class SuspectExtractionError(ValidationError):
@@ -464,8 +466,12 @@ def decode_html(raw: bytes) -> "tuple[str, Optional[str]]":
     return raw.decode("cp1252", errors="replace"), "page is not UTF-8 and declares no usable charset; read it as Windows-1252"
 
 
-def read_source(source: str, config: PlumbScoutConfig, offline: bool = False, refresh: bool = False) -> "tuple[str, bool]":
-    """Return ``(html, from_cache)`` for a local file path or an allowlisted http(s) URL."""
+def read_source(source: str, config: PlumbScoutConfig, offline: bool = False, refresh: bool = False,
+                warnings: Optional[List[str]] = None) -> "tuple[str, bool]":
+    """Return ``(html, from_cache)`` for a local file path or an allowlisted http(s) URL.
+
+    A guessed file encoding is appended to ``warnings`` when a list is given.
+    """
     if source.startswith("http://") or source.startswith("https://"):
         retriever = Retriever(config.retrieval)
         return retriever.fetch(source, offline=offline, refresh=refresh), retriever.last_from_cache
@@ -473,9 +479,12 @@ def read_source(source: str, config: PlumbScoutConfig, offline: bool = False, re
     if not path.is_file():
         raise FileNotFoundError(f"Source file not found: {source}")
     try:
-        return decode_html(path.read_bytes())[0], False
+        text, warning = decode_html(path.read_bytes())
     except OSError as exc:
         raise FileNotFoundError(f"Source file not found: {source}") from exc
+    if warning and warnings is not None:
+        warnings.append(f"{source}: {warning}")
+    return text, False
 
 
 def run_scan_workflow(
@@ -492,8 +501,10 @@ def run_scan_workflow(
     history is touched, so a broken scan is never recorded as "products removed".
     With ``save=False`` the caller can store the result later with :func:`save_scan`.
     """
-    html, from_cache = read_source(source, config, offline=offline, refresh=refresh)
+    read_warnings: List[str] = []
+    html, from_cache = read_source(source, config, offline=offline, refresh=refresh, warnings=read_warnings)
     records, warnings, unreadable = _extract(html, config)
+    warnings = read_warnings + warnings
     skipped_count = len(unreadable)
     history = SnapshotHistory(config.snapshot)
     latest = history.latest_snapshot()
@@ -527,7 +538,7 @@ def run_scan_workflow(
         )
     # A column mapping that slid onto another numeric column changes every price at once.
     repriced = sum(1 for row in diff_result["rows"] if row.get("price_deltas"))
-    if known and repriced > known * MASS_REMOVAL_FRACTION:
+    if known >= MASS_PRICE_CHANGE_MIN_KNOWN and repriced > known * MASS_REMOVAL_FRACTION:
         diff_result["mass_price_change"] = {"changed": repriced, "known": known}
     result = {
         "source": source,

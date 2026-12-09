@@ -246,12 +246,24 @@ def test_int_price_fields_get_currency_handling():
 def test_every_price_changing_at_once_raises_an_alert(tmp_path):
     page = tmp_path / "p.html"
     cfg = _cfg(tmp_path)
-    page.write_text(f"<table>{_rows(('A', 'a', '1.00'), ('B', 'b', '2.00'), ('C', 'c', '3.00'))}</table>")
+    page.write_text(f"<table>{_rows(*[(s, s, '1.00') for s in 'ABCDEF'])}</table>")
     run_scan_workflow(str(page), cfg)
-    page.write_text(f"<table>{_rows(('A', 'a', '9.00'), ('B', 'b', '9.50'), ('C', 'c', '3.00'))}</table>")
+    page.write_text(f"<table>{_rows(*[(s, s, '9.00' if s in 'ABCD' else '1.00') for s in 'ABCDEF'])}</table>")
     diff = run_scan_workflow(str(page), cfg)["diff"]
     rules = [v.rule for v in evaluate_diff_alerts(diff, AlertRules(enabled=True, max_price_increase_pct=None))]
     assert "mass_price_change" in rules
+
+
+def test_a_small_catalogue_repricing_is_not_a_mass_price_change(tmp_path):
+    # Watching two products: both repricing by 1% is a price update, not a shifted column mapping.
+    page = tmp_path / "p.html"
+    cfg = _cfg(tmp_path)
+    page.write_text(f"<table>{_rows(('A', 'a', '1.00'), ('B', 'b', '2.00'))}</table>")
+    run_scan_workflow(str(page), cfg)
+    page.write_text(f"<table>{_rows(('A', 'a', '1.01'), ('B', 'b', '2.02'))}</table>")
+    diff = run_scan_workflow(str(page), cfg)["diff"]
+    assert "mass_price_change" not in diff
+    assert evaluate_diff_alerts(diff, AlertRules(enabled=True, max_price_increase_pct=50)) == []
 
 
 # PS-20 -------------------------------------------------------------------------------------
@@ -371,3 +383,56 @@ def test_demo_failure_exits_2_not_1(tmp_path, monkeypatch):
 
     monkeypatch.setattr(demo, "run_scan_workflow", accept_the_broken_page)
     assert demo.run_demo(tmp_path / "out") == 2
+
+
+# Overnight pass 1 -------------------------------------------------------------------------
+
+def test_rows_of_a_rejected_table_do_not_hide_the_same_rows_in_the_catalogue():
+    # Table 1 parses PIPE-15 and then fails; its PIPE-15 must not make table 2's PIPE-15 a "duplicate".
+    teaser = f"<table>{_rows(('PIPE-15', 'Pipe', '21.80'), ('Total', 'x', 'see below'))}</table>"
+    catalogue = f"<table>{_rows(('PIPE-15', 'Pipe', '22.00'), ('TEE-22', 'Tee', '6.90'))}</table>"
+    records, _ = _extract(teaser + catalogue)
+    assert [(r["sku"], str(r["price"])) for r in records] == [("PIPE-15", "22.00"), ("TEE-22", "6.90")]
+    records, ex = _extract(teaser + catalogue.replace("22.00", "21.80"))
+    assert [r["sku"] for r in records] == ["PIPE-15", "TEE-22"]
+    assert not any("duplicate" in w for w in ex.warnings)
+
+
+def test_bounded_watch_whose_last_scan_failed_does_not_exit_0(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    assert cli.main(["watch", "missing.html", "--max-runs", "1", "--every", "10s"]) != 0
+
+
+def test_guessed_encoding_warning_reaches_the_cli(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "c.json").write_text(json.dumps({"schema": SCHEMA, "required_fields": ["sku", "price"]}))
+    (tmp_path / "a.html").write_bytes(f"<table>{_rows(('A', 'Café', '1.00'))}</table>".encode("cp1252"))
+    assert cli.main(["scan", "a.html", "--config", "c.json"]) == 0
+    assert "Windows-1252" in capsys.readouterr().err
+    assert cli.main(["diff", "a.html", "a.html", "--config", "c.json"]) == 0
+    assert "Windows-1252" in capsys.readouterr().err
+
+
+def test_cache_file_stores_the_redacted_url(tmp_path, monkeypatch):
+    cfg = PlumbScoutConfig.from_dict({"allowlist": ["a.example"], "cache_dir": str(tmp_path / "c"),
+                                      "pacing_delay": 0})
+    r = Retriever(cfg.retrieval)
+    monkeypatch.setattr(r, "_check_host", lambda parsed: None)
+
+    class Resp:
+        headers = type("H", (), {"get_content_charset": staticmethod(lambda: "utf-8")})()
+        _chunks = [b"<table></table>", b""]
+
+        def read1(self, n):
+            return self._chunks.pop(0)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    monkeypatch.setattr(r._opener, "open", lambda req, timeout: Resp())
+    r.fetch("https://user:secret@a.example/list?token=abc", refresh=True)
+    stored = "".join(f.read_text(encoding="utf-8") for f in (tmp_path / "c").iterdir())
+    assert "secret" not in stored and "token" not in stored and "https://a.example/list" in stored
