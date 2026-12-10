@@ -281,7 +281,7 @@ In PlumbScout:
 - `130`: Ctrl-C, including stopping `watch`.
 
 Errors print one line to stderr (`plumbscout: error: ...`), never a traceback. Add `--debug`
-(`plumbscout --debug scan ...`) or set `PLUMB_DEBUG=1` to see the traceback.
+(`plumbscout --debug scan ...`) or set `PLUMB_DEBUG=1` (any value but empty or `0`) to see the traceback.
 
 ### Alert flags and configuration
 
@@ -364,7 +364,7 @@ optional variables change its behaviour:
 | Variable | Used by | Purpose |
 |---|---|---|
 | `QT_QPA_PLATFORM=offscreen` | desktop app, tests | Run Qt without a display (CI, servers) |
-| `PLUMB_DEBUG=1` | CLI | Print the full traceback on errors (same as `--debug`) |
+| `PLUMB_DEBUG=1` | CLI | Print the full traceback on errors (same as `--debug`; any value but empty or `0`) |
 | `PLUMBNOTE_HOME` | desktop app | Folder holding shared PlumbCenter `providers.json` / `settings.json` (default `~/.plumbnote`) |
 | `PLUMBSCOUT_REF`, `PLUMBSCOUT_METHOD`, `PLUMBSCOUT_INSTALL_DIR`, `PLUMBSCOUT_BIN_DIR`, `PLUMBSCOUT_INSTALL_DRY_RUN` | installers | Pin a tag, force `pipx`/`uv`/`venv`, choose folders, dry-run |
 
@@ -440,6 +440,12 @@ If PlumbScout saved you from a surprise price hike, a ⭐ helps other buyers fin
 
 ## More from Plumbnote
 
+- **[PlumbDoctor](https://github.com/plumbnote/plumbdoctor)**: finds the first broken handoff in a failed automation run and proves the fix.
+- **[PlumbStudio](https://github.com/plumbnote/plumbstudio)**: turns one product brief into reviewed, scheduled marketing copy, kept on your machine.
+- **[PlumbGate](https://github.com/plumbnote/plumbgate)**: allows, denies or holds an AI agent's tool call for human approval, with a tamper-evident log.
+- **[PlumbCode](https://github.com/plumbnote/plumbcode)**: when one AI coding CLI hits its limit, hands the task to the next in the same working tree.
+- **[PlumbCenter](https://github.com/plumbnote/plumbcenter)**: one window and one CLI to install, run and update every Plumbnote app.
+- **[PlumbBridge](https://github.com/plumbnote/plumbbridge)**: turns an OpenAPI description into tools an AI agent can call, as a local MCP server.
 - **[PlumbCheck](https://github.com/plumbnote/plumbcheck)**: unit tests for what your AI agent *does*: tool calls, approvals and prompt injection, replayed from fixtures in CI.
 - All projects: [github.com/plumbnote](https://github.com/plumbnote) · [plumbnote.com](https://plumbnote.com)
 
