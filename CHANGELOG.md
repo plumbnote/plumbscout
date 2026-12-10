@@ -25,7 +25,7 @@ Prepared, not yet tagged or published.
   with `--fail-on-alert`; `2` for usage, config and input errors (bad or missing config, missing
   file, a page that is not a catalogue, a URL the allowlist refuses); `3` for network, I/O and
   unexpected errors (site unreachable, report not writable, a failed bundled demo); `130` for
-  Ctrl+C, including stopping `watch` (it used to exit `0`). A bounded `watch --max-runs N` whose
+  Ctrl-C, including stopping `watch` (it used to exit `0`). A bounded `watch --max-runs N` whose
   last scan failed exits with that failure's code. Errors are one line on stderr; `--debug` or
   `PLUMB_DEBUG=1` shows the traceback. The GitHub Actions recipe treats any non-`1` failure as a
   failed scan.
@@ -46,6 +46,7 @@ Prepared, not yet tagged or published.
   destination already has snapshots. The desktop app's History tab has a matching
   "Copy Old History Here" button, shown only when old snapshots are found.
 - `plumbscout --help` ends with examples and the exit codes.
+- Errors start with `plumbscout: error:`, the same prefix argparse uses.
 - Clearer errors: an empty allowlist says which domain to add and how; `--offline` without a
   cached copy says to run once without `--offline`.
 - A readable text summary of every change on `scan` and `diff`, and a `.txt` report format.

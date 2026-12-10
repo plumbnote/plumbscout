@@ -185,7 +185,7 @@ plumbscout watch https://supplier.example.com/prices --config scout.json \
 - `--fail-on-alert` stops and exits `1` when a rule fires. Use it in cron or CI. A failure exits
   `2` when you can fix it (bad config, a page that is not a catalogue) and `3` when the network or
   disk failed, so a script can tell them apart (see [Exit codes](#exit-codes)). With `--max-runs`,
-  a watch whose last scan failed exits with that failure's code; Ctrl+C exits `130`.
+  a watch whose last scan failed exits with that failure's code; Ctrl-C exits `130`.
 - `--report latest.md` rewrites a JSON, CSV, Markdown, HTML or plain-text report after every run.
 - `scan` and `watch` always fetch the live page. `scan --offline` re-reads the last cached copy
   instead (`--refresh` is still accepted and changes nothing).
@@ -247,22 +247,35 @@ thread, so the UI never freezes on a slow supplier.
 
 The same table in every Plumb app:
 
-| Code | Meaning | In PlumbScout |
-|---|---|---|
-| 0 | Success; nothing wrong found | The scan, diff or watch ran (alerts only change the code with `--fail-on-alert`) |
-| 1 | Ran fine, and the result is negative | An alert rule fired and `--fail-on-alert` was given (`scan`, `diff`, `watch`) |
-| 2 | Usage, configuration or input error | Bad flags, a missing or invalid config, a missing source file, a page that is not a catalogue, a URL the allowlist or `--offline` refuses |
-| 3 | Runtime or environment error | The site is unreachable or returned an error, a report cannot be written, the bundled demo failed, an unexpected internal error |
-| 130 | Interrupted | Ctrl+C, including stopping `watch` |
+| Code | Meaning |
+|---|---|
+| 0 | Success; nothing wrong found |
+| 1 | Ran fine, and the result is negative: a problem/finding/alert/regression was found, a check failed, or a gated call was denied |
+| 2 | Usage, configuration or input error (bad flags, bad config file, unreadable/invalid/empty input) |
+| 3 | Runtime/environment error the user did not cause directly (network, I/O, missing dependency or tool, unexpected internal error) |
+| 130 | Interrupted (Ctrl-C) |
 
-Errors print one line to stderr, never a traceback. Add `--debug` (`plumbscout --debug scan ...`)
-or set `PLUMB_DEBUG=1` to see the traceback.
+In PlumbScout:
+
+- `0`: the scan, diff or watch ran. Alerts only change the code with `--fail-on-alert`.
+- `1`: an alert rule fired and `--fail-on-alert` was given (`scan`, `diff`, `watch`).
+- `2`: bad flags, a missing or invalid config, a missing source file, a page that is not a
+  catalogue, a URL the allowlist or `--offline` refuses.
+- `3`: the site is unreachable or returned an error, a report cannot be written, the bundled demo
+  failed, an unexpected internal error.
+- `130`: Ctrl-C, including stopping `watch`.
+
+Errors print one line to stderr (`plumbscout: error: ...`), never a traceback. Add `--debug`
+(`plumbscout --debug scan ...`) or set `PLUMB_DEBUG=1` to see the traceback.
+
+### Alert flags and configuration
 
 Alert flags on `scan` and `watch`: `--max-rise PCT`, `--max-drop PCT`, `--max-removed N`,
 `--max-added N` (`0` disables a rule). A currency change or a price that disappears always raises
 an alert, and so does a scan in which more than half of the known products (when there are at
 least 5) change price at once
-(often a currency or VAT switch on the supplier's side). See [Exit codes](#exit-codes).
+(often a currency or VAT switch on the supplier's side). With `--fail-on-alert` any alert exits
+`1` (see [Exit codes](#exit-codes)).
 
 <details>
 <summary>Full config reference</summary>

@@ -53,3 +53,12 @@ def test_help_examples_that_read_a_page_pass_a_config(capsys):
     for line in examples.splitlines():
         if line.strip().startswith(("plumbscout scan", "plumbscout diff", "plumbscout watch")):
             assert "--config" in line, line
+
+
+def test_errors_use_the_suite_prefix(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    assert cli.main(["cache"]) == 2
+    assert cli.main(["scan", "missing.html"]) == 2
+    lines = capsys.readouterr().err.strip().splitlines()
+    assert lines and all(line.startswith("plumbscout: error: ") for line in lines), lines
+    assert not any("Error: " in line for line in lines)

@@ -63,7 +63,8 @@ def _fetch_failure(exc: RetrievalError, url: str = "") -> str:
 
 
 def _fail(message: str, code: int = EXIT_USAGE) -> int:
-    print(message, file=sys.stderr)
+    """Print one error line with the suite prefix (the same one argparse uses) and return ``code``."""
+    print(f"plumbscout: error: {message.removeprefix('Error: ')}", file=sys.stderr)
     return code
 
 
@@ -336,7 +337,7 @@ def _cmd_watch(args) -> int:
             print(f"  warning: {run.error}", file=sys.stderr, flush=True)
         total_alerts += len(run.alerts)
 
-    runs_label = f"{args.max_runs} run(s)" if args.max_runs else "until Ctrl+C"
+    runs_label = f"{args.max_runs} run(s)" if args.max_runs else "until Ctrl-C"
     print(f"Watching {redact_url(args.source)} every {args.every} ({runs_label}).", flush=True)
     try:
         run_watch(
