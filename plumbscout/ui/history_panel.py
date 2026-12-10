@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (
 
 from ..config import PlumbScoutConfig, config_to_dict, create_default_config
 from ..diff_service import compare_snapshots_by_id
-from ..snapshot import SnapshotHistory
+from ..snapshot import SnapshotHistory, copy_history, find_legacy_history
 from .diff_panel import format_cell
 
 
@@ -35,6 +35,9 @@ class HistoryPanelWidget(QWidget):
         super().__init__(parent)
         self._config: PlumbScoutConfig = create_default_config()
         self._history_dir = self._config.snapshot.history_dir
+        # Before 1.2.0 the app kept ".history" in its start folder (home, from the Start Menu).
+        self.legacy_candidates: List[Path] = [Path.home() / ".history", Path.cwd() / ".history"]
+        self.legacy_source: Optional[Path] = None
         self._build_ui()
         self.refresh_history()
 
@@ -52,6 +55,20 @@ class HistoryPanelWidget(QWidget):
         toolbar.addWidget(self.btn_export_json)
         toolbar.addWidget(self.btn_export_csv)
         root.addLayout(toolbar)
+
+        # Shown only when the current history folder is empty but an older version left snapshots elsewhere.
+        self.legacy_notice = QWidget(self)
+        notice_row = QHBoxLayout(self.legacy_notice)
+        notice_row.setContentsMargins(0, 0, 0, 0)
+        self.legacy_label = QLabel(self.legacy_notice)
+        self.legacy_label.setWordWrap(True)
+        self.legacy_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.btn_copy_legacy = QPushButton("Copy Old History Here", self.legacy_notice)
+        self.btn_copy_legacy.setToolTip("Copies the old snapshots; the old folder is not changed")
+        notice_row.addWidget(self.legacy_label, 1)
+        notice_row.addWidget(self.btn_copy_legacy)
+        self.legacy_notice.setVisible(False)
+        root.addWidget(self.legacy_notice)
 
         self.main_splitter = QSplitter(Qt.Orientation.Vertical, self)
 
@@ -83,6 +100,7 @@ class HistoryPanelWidget(QWidget):
         root.addWidget(self.main_splitter, 1)
 
         self.btn_refresh.clicked.connect(self.refresh_history)
+        self.btn_copy_legacy.clicked.connect(self.copy_legacy_history)
         self.btn_compare.clicked.connect(self.compare_selected_snapshots)
         self.btn_export_json.clicked.connect(lambda: self._export_dialog("json"))
         self.btn_export_csv.clicked.connect(lambda: self._export_dialog("csv"))
@@ -117,6 +135,28 @@ class HistoryPanelWidget(QWidget):
         # emits no selection change; sync the detail table explicitly so it never
         # shows records from a snapshot that is no longer in that row.
         self._on_snapshot_selection()
+        self._update_legacy_notice(bool(entries))
+
+    def _update_legacy_notice(self, has_entries: bool) -> None:
+        self.legacy_source = None if has_entries else find_legacy_history(self._history_dir, self.legacy_candidates)
+        if self.legacy_source is not None:
+            self.legacy_label.setText(
+                f"No snapshots in {self._history_dir}, but {self.legacy_source} has snapshots from an "
+                "older version. The next scan starts a new baseline unless you copy them here."
+            )
+        self.legacy_notice.setVisible(self.legacy_source is not None)
+
+    def copy_legacy_history(self) -> int:
+        """Copy the detected old history into the current history folder (user-triggered only)."""
+        if self.legacy_source is None:
+            return 0
+        try:
+            copied = copy_history(self.legacy_source, self._history_dir)
+        except (OSError, ValueError) as exc:
+            self.legacy_label.setText(f"Could not copy the old history: {exc}")
+            return 0
+        self.refresh_history()
+        return copied
 
     def inspect_snapshot(self, snap_id: str) -> None:
         """Load one snapshot's records into the detail table."""

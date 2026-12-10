@@ -22,7 +22,7 @@ from .diff_service import (
 from .extraction import Extractor, ValidationError
 from .retrieval import Retriever, RetrievalError, RetrievalPolicyError, redact_url
 from .scheduler import write_report
-from .snapshot import SnapshotHistory, compare_records, decimal_str
+from .snapshot import SnapshotHistory, compare_records, copy_history, decimal_str, find_legacy_history, has_snapshots
 
 
 DEFAULT_CONFIG = {
@@ -398,18 +398,49 @@ def _add_alert_args(parser, stop_text: str = "Exit with status 1 when an alert r
 def _config_from_args(args) -> PlumbScoutConfig:
     if getattr(args, "config", None):
         cfg = _load_config_from_file(args.config)
-        _warn_legacy_history(cfg)
+        _warn_legacy_history(cfg, args.config)
         return cfg
     return PlumbScoutConfig.from_dict(dict(DEFAULT_CONFIG))
 
 
-def _warn_legacy_history(cfg: PlumbScoutConfig) -> None:
+def _legacy_history_candidates(config_path: Path) -> list:
+    """Where versions before 1.2.0 kept this config's history: its relative history_dir under the
+    working directory, or under the home folder (the desktop app's Start Menu shortcut starts there)."""
+    try:
+        raw = read_config_json(config_path).get("history_dir") or ".history"
+    except (OSError, ValueError, AttributeError):
+        raw = ".history"
+    if not isinstance(raw, str) or Path(raw).is_absolute():
+        return []  # an absolute folder did not move
+    return [Path(raw), Path.home() / raw]
+
+
+def _warn_legacy_history(cfg: PlumbScoutConfig, config_path: Path) -> None:
     """Before 1.2.0 a relative history_dir followed the working directory; say where the old history is."""
-    legacy = Path(".history")
-    if not cfg.snapshot.history_dir.exists() and legacy.is_dir() and any(legacy.glob("*.json")):
-        print(f"warning: no history in {cfg.snapshot.history_dir}, but {legacy.resolve()} has snapshots "
-              "from an older version. Move it there to keep comparing, or this scan will be a first snapshot.",
-              file=sys.stderr)
+    legacy = find_legacy_history(cfg.snapshot.history_dir, _legacy_history_candidates(config_path))
+    if legacy is not None:
+        print(f"warning: no snapshots in {cfg.snapshot.history_dir}, but {legacy.resolve()} has snapshots "
+              "from an older version, so this scan starts a new baseline. To keep comparing, first run: "
+              f"plumbscout import-history --config {config_path}", file=sys.stderr)
+
+
+def _cmd_import_history(args) -> int:
+    """Copy (never move) an older history folder into the config's history folder."""
+    cfg = _load_config_from_file(args.config)
+    destination = cfg.snapshot.history_dir
+    source = args.source or find_legacy_history(destination, _legacy_history_candidates(args.config))
+    if source is None:
+        if has_snapshots(destination):
+            return _fail(f"Error: {destination} already has snapshots; nothing to import.")
+        return _fail(f"Error: no older history found for {args.config}. "
+                     "Pass the old folder with --from PATH.")
+    try:
+        copied = copy_history(source, destination)
+    except FileExistsError as exc:
+        return _fail(f"Error: {exc}. Import into an empty history folder, or keep the current one.")
+    print(f"Copied {copied} snapshot(s) from {Path(source).resolve()} to {destination}. "
+          "The old folder was not changed; delete it yourself once scans look right.")
+    return EXIT_OK
 
 
 def _add_mass_removal_arg(parser) -> None:
@@ -425,10 +456,25 @@ def _load_config_from_file(path: Path) -> PlumbScoutConfig:
     return load_config(path)
 
 
+_EXAMPLES = """examples:
+  plumbscout demo                                  offline walkthrough, no setup needed
+  plumbscout templates named_catalogue > scout.json
+  plumbscout scan catalogue.html --config scout.json
+  plumbscout scan https://supplier.example/prices --config scout.json --max-rise 5 --fail-on-alert
+  plumbscout diff old.html new.html --report changes.md
+  plumbscout watch https://supplier.example/prices --config scout.json --every 6h
+
+Run "plumbscout <command> --help" for a command's options. Exit codes: 0 ok, 1 alert
+(with --fail-on-alert), 2 usage/config/input error, 3 network or runtime error, 130 interrupted.
+"""
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(
         prog="plumbscout",
         description="Extract supplier catalogue tables, snapshot them, and catch price changes.",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=_EXAMPLES,
     )
     parser.add_argument("--version", action="version", version=f"plumbscout {__version__}")
     parser.add_argument("--debug", action="store_true",
@@ -452,6 +498,18 @@ def main(argv=None) -> int:
     history_parser.add_argument("--csv", action="store_true", help="CSV output")
     history_parser.add_argument("--config", type=Path, help="Path to configuration JSON file")
     history_parser.set_defaults(func=_cmd_history)
+
+    import_parser = subparsers.add_parser(
+        "import-history",
+        help="Copy snapshots from an older history folder into the config's history folder",
+        description="Versions before 1.2.0 kept a relative history_dir under the working directory. "
+                    "This copies those snapshots next to the config so scans keep comparing. "
+                    "Nothing is moved or deleted, and it refuses if the destination already has snapshots.",
+    )
+    import_parser.add_argument("--config", type=Path, required=True, help="Configuration JSON to import into")
+    import_parser.add_argument("--from", dest="source", type=Path, default=None,
+                               help="Old history folder (default: found automatically)")
+    import_parser.set_defaults(func=_cmd_import_history)
 
     cache_parser = subparsers.add_parser("cache", help="Manage disk cache for retrievals")
     cache_parser.add_argument("--clear", action="store_true", help="Clear all cached content")

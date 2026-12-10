@@ -235,6 +235,7 @@ thread, so the UI never freezes on a slow supplier.
 | `plumbscout diff OLD NEW [--config F] [--report F]` | Compare two catalogue pages directly; snapshot history is not read or written |
 | `plumbscout watch SOURCE --every 6h [--webhook URL] [--max-runs N]` | Scheduled scans with alerts and notifications |
 | `plumbscout templates [ID]` | List built-in layouts, or print one as a ready config |
+| `plumbscout import-history --config F [--from DIR]` | Copy snapshots from the pre-1.2.0 history location next to the config (never moves or deletes; refuses if the destination already has snapshots) |
 | `plumbscout history [--json \| --csv] [--config F]` | List or export every snapshot (`--json`: a list of `{id, created_at, records}`, oldest first) |
 | `plumbscout compare FIXTURE [--previous SNAPSHOT]` | Compare a fixture against a snapshot |
 | `plumbscout extract FIXTURE` | Extract records from a fixture to JSON |
@@ -307,7 +308,9 @@ least 5) change price at once
   "price is no longer listed" alert when a price disappears.
 - Relative `cache_dir` and `history_dir` are resolved against the **config file's folder**, not
   the folder you run the command from. Before 1.2.0 they followed the working directory: if you
-  ran scans from another folder, move that `.history/` next to the config (or set an absolute path).
+  ran scans from another folder, PlumbScout warns and names both folders; run
+  `plumbscout import-history --config F` to copy the old snapshots next to the config (or set an
+  absolute path).
 - `keep_snapshots` (default 200) prunes the oldest snapshots after each save; `0` keeps all.
 - `table_index` (0-based, counting nested tables in document order) reads only that table.
 - Allowlist entries are normalised: case, a trailing dot, a pasted `https://` URL or path, and
@@ -379,7 +382,9 @@ so. If the page has several tables that all look like price lists, set `table_in
 **Where is my data?** For the CLI, in `.history/` (snapshots) and `.cache/` next to your config,
 or wherever `history_dir` and `cache_dir` point. The desktop app, when no config is loaded, keeps
 them in your user data folder (on Windows `%APPDATA%\Plumbnote\PlumbScout`); before 1.2.0 it
-used the folder it was started from, so move an old `.history/` there to keep it. UI preferences
+used the folder it was started from (usually your home folder). If it finds an old
+`.history/` there, the History tab shows a "Copy Old History Here" button; nothing is copied
+until you click it. UI preferences
 are stored with Qt `QSettings`.
 
 ## Contributing

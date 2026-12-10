@@ -12,7 +12,8 @@ Prepared, not yet tagged or published.
 ### Upgrade notes
 
 - **Relative `history_dir` and `cache_dir` now follow the config file's folder**, not the working
-  directory. If you ran scans from another folder, move that `.history/` next to the config.
+  directory. If you ran scans from another folder, run `plumbscout import-history --config F` to
+  copy that `.history/` next to the config (or move it yourself).
 - **The desktop app without a loaded config stores history and cache in the user data folder**
   (Windows: `%APPDATA%\Plumbnote\PlumbScout`) instead of the folder it was started from.
 - **Cell whitespace is now collapsed**: a line break plus indentation inside a cell becomes one
@@ -28,8 +29,10 @@ Prepared, not yet tagged or published.
   last scan failed exits with that failure's code. Errors are one line on stderr; `--debug` or
   `PLUMB_DEBUG=1` shows the traceback. The GitHub Actions recipe treats any non-`1` failure as a
   failed scan.
-- If a config file is used and its history folder is empty but the working directory has an old
-  `.history/`, `scan` and `watch` print a warning that says where the old snapshots are.
+- If a config file is used and its history folder has no snapshots but the old location (the
+  relative `history_dir` under the working directory or the home folder) has some, `scan`, `watch`,
+  `history`, `diff` and `cache` print a one-line warning naming both folders and the `import-history`
+  command. The desktop app shows the same notice in the status bar and on the History tab.
 - `history --json` exports a list of `{id, created_at, records}` instead of one flat record list.
 
 ### Added
@@ -38,6 +41,13 @@ Prepared, not yet tagged or published.
   the real engine (extraction, snapshots, diff, alerts, reports) and shows a broken page being
   rejected. Replaces the old `demo/run.py`, which did not use the engine.
 - `plumbscout diff OLD NEW`: compare two catalogue pages directly without snapshot history.
+- `plumbscout import-history --config F [--from DIR]`: copy snapshots from the pre-1.2.0 history
+  location into the config's history folder. It never moves or deletes, and refuses if the
+  destination already has snapshots. The desktop app's History tab has a matching
+  "Copy Old History Here" button, shown only when old snapshots are found.
+- `plumbscout --help` ends with examples and the exit codes.
+- Clearer errors: an empty allowlist says which domain to add and how; `--offline` without a
+  cached copy says to run once without `--offline`.
 - A readable text summary of every change on `scan` and `diff`, and a `.txt` report format.
 - Price cells with a currency symbol or code and either decimal convention (`€24.00`,
   `24,00 EUR`, `USD 1,299.50`). The currency is stored as `<field>_currency`.
