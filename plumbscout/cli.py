@@ -9,7 +9,7 @@ from pathlib import Path
 
 from . import __version__
 from .alerts import AlertRules, evaluate_diff_alerts
-from .config import PlumbScoutConfig, ConfigValidationError, config_to_dict, load_config, read_config_json
+from .config import PlumbScoutConfig, ConfigValidationError, config_to_dict, legacy_history_candidates, load_config, read_config_json
 from .diff_service import (
     compute_detailed_diff,
     export_diff_text,
@@ -369,21 +369,9 @@ def _config_from_args(args, scanning: bool = False) -> PlumbScoutConfig:
     return PlumbScoutConfig.from_dict(dict(DEFAULT_CONFIG))
 
 
-def _legacy_history_candidates(config_path: Path) -> list:
-    """Where versions before 1.2.0 kept this config's history: its relative history_dir under the
-    working directory, or under the home folder (the desktop app's Start Menu shortcut starts there)."""
-    try:
-        raw = read_config_json(config_path).get("history_dir") or ".history"
-    except (OSError, ValueError, AttributeError):
-        raw = ".history"
-    if not isinstance(raw, str) or Path(raw).is_absolute():
-        return []  # an absolute folder did not move
-    return [Path(raw), Path.home() / raw]
-
-
 def _warn_legacy_history(cfg: PlumbScoutConfig, config_path: Path) -> None:
     """Before 1.2.0 a relative history_dir followed the working directory; say where the old history is."""
-    legacy = find_legacy_history(cfg.snapshot.history_dir, _legacy_history_candidates(config_path))
+    legacy = find_legacy_history(cfg.snapshot.history_dir, legacy_history_candidates(config_path))
     if legacy is not None:
         print(f"warning: no snapshots in {cfg.snapshot.history_dir}, but {legacy.resolve()} has snapshots, "
               "possibly from an older version, so this scan starts a new baseline. If they belong to this "
@@ -394,7 +382,7 @@ def _cmd_import_history(args) -> int:
     """Copy (never move) an older history folder into the config's history folder."""
     cfg = load_config(args.config)
     destination = cfg.snapshot.history_dir
-    source = args.source or find_legacy_history(destination, _legacy_history_candidates(args.config))
+    source = args.source or find_legacy_history(destination, legacy_history_candidates(args.config))
     if source is None:
         if has_snapshots(destination):
             return _fail(f"{destination} already has snapshots; nothing to import.")

@@ -44,7 +44,9 @@ Prepared, not yet tagged or published.
 - `plumbscout import-history --config F [--from DIR]`: copy snapshots from the pre-1.2.0 history
   location into the config's history folder. It never moves or deletes, and refuses if the
   destination already has snapshots. The desktop app's History tab has a matching
-  "Copy Old History Here" button, shown only when old snapshots are found.
+  "Copy Old History Here" button, shown only when old snapshots are found. Both look in the same
+  places: the config's relative `history_dir` (default `.history`) under the working folder and
+  the home folder.
 - `plumbscout --help` ends with examples and the exit codes.
 - Errors start with `plumbscout: error:`, the same prefix argparse uses.
 - Clearer errors: an empty allowlist says which domain to add and how; `--offline` without a

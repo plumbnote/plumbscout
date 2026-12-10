@@ -24,7 +24,7 @@ from PySide6.QtWidgets import (
 
 from .. import __version__
 from ..alerts import AlertRules
-from ..config import ConfigValidationError, PlumbScoutConfig, config_to_dict, create_default_config, load_config
+from ..config import ConfigValidationError, PlumbScoutConfig, config_to_dict, create_default_config, legacy_history_candidates, load_config
 from ..providers import load_theme_preference, sync_provider_summary
 from .command_palette import CommandEntry, CommandPaletteDialog
 from .diff_panel import DiffPanelWidget
@@ -213,7 +213,7 @@ class PlumbScoutMainWindow(QMainWindow):
     def _connect_signals(self) -> None:
         self.schema_mapper.set_config_provider(self._build_merged_config)
         self.schema_mapper.configChanged.connect(self._on_schema_config_changed)
-        self.schema_mapper.fullConfigLoaded.connect(self.apply_config)
+        self.schema_mapper.fullConfigLoaded.connect(self._apply_config_file)
         self.schema_mapper.demoRequested.connect(self.load_demo_example)
         self.scanner_panel.scanCompleted.connect(self._on_scan_completed)
         self.scanner_panel.scanFailed.connect(lambda message: self.set_status(f"Scan failed: {message}"))
@@ -267,9 +267,13 @@ class PlumbScoutMainWindow(QMainWindow):
     def load_config_file(self, path: str | Path) -> PlumbScoutConfig:
         """Load configuration from a JSON file and apply it to all panels."""
         cfg = load_config(path)
+        self._apply_config_file(cfg, str(path))
+        return cfg
+
+    def _apply_config_file(self, cfg: PlumbScoutConfig, path: str) -> None:
+        self.history_panel.legacy_candidates = legacy_history_candidates(path)  # same search as the CLI
         if self.apply_config(cfg):
             self.set_status(f"Loaded configuration: {Path(path).name}")
-        return cfg
 
     def load_demo_example(self) -> None:
         """Load the demo catalogue and its config (generated from the package, so pip installs have it)."""

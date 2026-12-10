@@ -66,7 +66,7 @@ class SchemaMapperWidget(QWidget):
     """Map HTML table columns to extraction schema and preview extracted records."""
 
     configChanged = Signal(object)
-    fullConfigLoaded = Signal(object)
+    fullConfigLoaded = Signal(object, str)  # config, file path
     htmlLoaded = Signal(str)
     demoRequested = Signal()  # the main window owns the one demo loader
 
@@ -362,7 +362,7 @@ class SchemaMapperWidget(QWidget):
         """Load flat JSON config from path (no dialogs)."""
         cfg = load_config(path)
         self.set_config(cfg)
-        self.fullConfigLoaded.emit(cfg)
+        self.fullConfigLoaded.emit(cfg, str(path))
 
     def set_base_config(self, cfg: PlumbScoutConfig) -> None:
         """Replace the non-schema settings (retrieval, history, alerts...) kept for saving."""
