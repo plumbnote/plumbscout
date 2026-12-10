@@ -57,14 +57,14 @@ fi
 if { [ "$METHOD" = "auto" ] || [ "$METHOD" = "pipx" ]; } && command -v pipx >/dev/null 2>&1; then
     say "Installing PlumbScout with pipx..."
     run pipx install --force "$SPEC"
-    say "Done. Run: plumbscout gui   (or plumbscout --help)"
+    say "Done. First run: plumbscout demo   (then plumbscout --help, or plumbscout gui)"
     exit 0
 fi
 
 if { [ "$METHOD" = "auto" ] || [ "$METHOD" = "uv" ]; } && command -v uv >/dev/null 2>&1; then
     say "Installing PlumbScout with uv tool..."
     run uv tool install --force "$SPEC"
-    say "Done. Run: plumbscout gui   (or plumbscout --help)"
+    say "Done. First run: plumbscout demo   (then plumbscout --help, or plumbscout gui)"
     exit 0
 fi
 
@@ -108,4 +108,4 @@ case ":${PATH:-}:" in
     *":$BIN_DIR:"*) ;;
     *) say "Add $BIN_DIR to PATH, then run: plumbscout gui" ;;
 esac
-say "Done. Run: plumbscout gui   (or plumbscout --help)"
+say "Done. First run: plumbscout demo   (then plumbscout --help, or plumbscout gui)"

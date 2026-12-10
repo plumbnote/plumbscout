@@ -151,7 +151,7 @@ def _cmd_cache(args) -> int:
         return _fail("nothing to do; use 'plumbscout cache --clear [--config F]'")
     cfg = _config_from_args(args)
     if cfg.retrieval.cache_dir is None:
-        return _fail("this config has no cache_dir")
+        return _fail(f'{args.config} has no cache_dir; add "cache_dir": ".cache" to use a cache')
     removed = Retriever(cfg.retrieval).clear_cache()
     print(f"Cache cleared ({removed} file(s) removed from {cfg.retrieval.cache_dir}).")
     return 0
@@ -440,7 +440,7 @@ def main(argv=None) -> int:
     parser.add_argument("--version", action="version", version=f"plumbscout {__version__}")
     parser.add_argument("--debug", action="store_true",
                         help="Show the full traceback on errors (also PLUMB_DEBUG=1)")
-    subparsers = parser.add_subparsers(dest="command")
+    subparsers = parser.add_subparsers(dest="command", title="commands", metavar="<command>")
 
     init_parser = subparsers.add_parser("init", help="Initialize configuration defaults")
     init_parser.set_defaults(func=_cmd_init)

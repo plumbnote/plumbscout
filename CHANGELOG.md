@@ -18,7 +18,7 @@ Prepared, not yet tagged or published.
   (Windows: `%APPDATA%\Plumbnote\PlumbScout`) instead of the folder it was started from.
 - **Cell whitespace is now collapsed**: a line break plus indentation inside a cell becomes one
   space, and `<br>` is a space. The first scan after upgrading may show one-time name changes on
-  such rows.
+  such rows. Product keys stored with line breaks by older versions still match the new ones.
 - **`scan` always fetches the live page**; use `--offline` to re-read the cache. `--refresh` is
   kept for compatibility and does nothing.
 - **Exit codes follow the suite convention** (README, "Exit codes"): `1` only for a fired alert
@@ -65,6 +65,10 @@ Prepared, not yet tagged or published.
 
 ### Changed
 
+- The README opens with Install (one command per OS), First run (`plumbscout demo`) and Next
+  steps. The installers and the demo end by saying what to run next.
+- `plumbscout --help` shows `<command>` instead of the full command list in the usage line.
+
 - **A scan that loses more than half of the known products is rejected** as a broken extraction
   and nothing is saved. Pass `--allow-mass-removal` (desktop app: *Accept mass removal*) when the
   removal is real. Previously a redesigned page was saved as "everything removed, everything added".
@@ -81,6 +85,17 @@ Prepared, not yet tagged or published.
   `4 - Beta`.
 
 ### Fixed
+
+- `watch` saved a change before writing the report and calling the webhook, so a failed webhook
+  lost the alert for good. It now saves after them; an undelivered change is reported again on
+  the next run.
+- Whole-unit prices with thousands grouping (`1.234,-`, `CHF 1.234.-`) were read as 1.234.
+- Discord webhook messages showed `&amp;` and `&gt;`; only the Slack `text` is escaped now.
+- A page fetched from a server that sends no charset is decoded like a saved file (UTF-8, then
+  `<meta charset>`, then Windows-1252) instead of as UTF-8 with replacement characters.
+- `diff`, `history` and `cache` no longer warn that they "start a new baseline".
+- Desktop app: a config whose `alerts` block is invalid now keeps its "Config error" status
+  instead of reporting "Loaded configuration".
 
 - A table nested in a product cell (a "SALE" badge) or a second table such as a shipping box is no
   longer read as extra products. A nested table is used only when no top-level table is a catalogue;
