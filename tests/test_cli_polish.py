@@ -1,0 +1,45 @@
+"""Pass 2 polish: --help shows working examples; common errors say what to do next."""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from plumbscout import cli
+from plumbscout.retrieval import RetrievalPolicyError, Retriever
+from plumbscout.config import RetrievalConfig
+
+
+def test_help_ends_with_examples_and_exit_codes(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["--help"])
+    assert exc.value.code == 0
+    out = capsys.readouterr().out
+    assert "examples:" in out and "plumbscout demo" in out and "130 interrupted" in out
+
+
+def test_help_example_template_exists(capsys):
+    # The example must work as printed.
+    assert cli.main(["templates", "named_catalogue"]) == 0
+    assert json.loads(capsys.readouterr().out)["schema"]
+
+
+def test_empty_allowlist_error_says_which_domain_to_add(tmp_path):
+    r = Retriever(RetrievalConfig(allowlist=set(), cache_dir=tmp_path))
+    with pytest.raises(RetrievalPolicyError, match=r'"allowlist": \["supplier.example"\]'):
+        r.fetch("https://supplier.example/prices")
+
+
+def test_offline_miss_says_to_run_once_online(tmp_path):
+    r = Retriever(RetrievalConfig(allowlist={"supplier.example"}, cache_dir=tmp_path))
+    with pytest.raises(RetrievalPolicyError, match="without --offline"):
+        r.fetch("https://supplier.example/prices", offline=True)
+
+
+def test_cli_empty_allowlist_is_one_line_and_exit_2(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "scout.json").write_text("{}")
+    assert cli.main(["scan", "https://supplier.example/prices", "--config", "scout.json"]) == 2
+    err = capsys.readouterr().err.strip().splitlines()
+    assert len(err) == 1 and "Add it to" in err[0]

@@ -185,7 +185,11 @@ class Retriever:
 
         # Allowlist check (empty allowlist denies network)
         if not self._allowlist:
-            raise RetrievalPolicyError("Empty allowlist denies network access")
+            raise RetrievalPolicyError(
+                f"{domain} cannot be fetched: the allowlist is empty, so no site may be fetched. "
+                f'Add it to "allowlist" in your config (for example "allowlist": ["{domain}"]), '
+                "or scan a saved copy of the page instead."
+            )
         if domain not in self._allowlist:
             raise RetrievalPolicyError(
                 f"Domain not in allowlist: {domain} (allowlist: {', '.join(sorted(self._allowlist))}; "
@@ -202,7 +206,10 @@ class Retriever:
                     self.last_from_cache = True
                     return cached["content"]
                 else:
-                    raise RetrievalPolicyError("Offline mode and no cached content available")
+                    raise RetrievalPolicyError(
+                        "Offline mode and no cached content available for this URL: "
+                        "run the same command once without --offline to fill the cache"
+                    )
             else:
                 raise RetrievalPolicyError("Offline mode not supported (no local filesystem access)")
 
