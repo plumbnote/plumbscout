@@ -13,6 +13,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -27,7 +28,9 @@ from .diff_service import (
     export_diff_json,
     export_diff_markdown,
     export_diff_text,
+    is_unchanged,
     run_scan_workflow,
+    save_scan,
 )
 
 _INTERVAL_RE = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*([smhd]?)\s*$", re.IGNORECASE)
@@ -97,19 +100,17 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 _webhook_opener = urllib.request.build_opener(_NoRedirect)
 
 
-def _chat_safe(text: str) -> str:
-    """Neutralise scraped text before it reaches Slack or Discord.
+def _chat_fields(summary: str) -> Dict[str, Any]:
+    """The human summary for Slack (``text``) and Discord (``content``), safe to post.
 
-    ``&``, ``<`` and ``>`` are Slack's control characters (``<!channel>``, ``<@U123>``), and an
-    ``@`` followed by a word pings people on Discord, so a product called ``@everyone`` must
-    not notify a whole channel. A zero-width space after ``@`` keeps the text readable.
+    ``&``, ``<`` and ``>`` are Slack's control characters (``<!channel>``, ``<@U123>``); Discord
+    shows entities literally, so only ``text`` is escaped. An ``@`` followed by a word pings
+    people on Discord, so a product called ``@everyone`` gets a zero-width space after the ``@``
+    and Discord is told never to resolve mentions.
     """
-    text = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-    return text.replace("@", "@\u200b")
-
-
-#: Discord: never resolve mentions in a PlumbScout message, whatever the text says.
-_NO_MENTIONS = {"parse": []}
+    summary = summary.replace("@", "@​")
+    slack = summary.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    return {"text": slack, "content": summary[:2000], "allowed_mentions": {"parse": []}}
 
 
 def build_webhook_payload(
@@ -133,11 +134,8 @@ def build_webhook_payload(
         summary += f" · {len(alerts)} alert(s): " + "; ".join(a.message for a in alerts[:3])
         if len(alerts) > 3:
             summary += f" (+{len(alerts) - 3} more)"
-    summary = _chat_safe(summary)
     return {
-        "text": summary,
-        "content": summary[:2000],
-        "allowed_mentions": _NO_MENTIONS,
+        **_chat_fields(summary),
         "source": source,
         "snapshot_id": snapshot_id,
         "counts": counts,
@@ -210,11 +208,15 @@ def scan_once(
     """
     started = datetime.now(timezone.utc).isoformat(timespec="seconds")
     try:
+        # Saved only after the report and the webhook: a change that was never delivered
+        # must still be a change on the next run.
         result = run_scan_workflow(
-            source, config, offline=offline, refresh=refresh, save=save, allow_mass_removal=allow_mass_removal
+            source, config, offline=offline, refresh=refresh, save=False, allow_mass_removal=allow_mass_removal
         )
     except Exception as exc:  # noqa: BLE001 — a failed run must not kill the watch loop
         return WatchRun(run=run, started_at=started, ok=False, error=str(exc), exception=exc)
+    if save:  # the id the snapshot will get, so the webhook can name it
+        result["snapshot_id"] = result["previous_snapshot_id"] if is_unchanged(result) else str(uuid.uuid4())
 
     diff = result.get("diff") or {}
     # The first scan has nothing to compare against: every row is "added" and no rule should fire.
@@ -243,8 +245,16 @@ def scan_once(
         failure = _notify(webhook_url, build_webhook_payload(source, diff, alerts, outcome.snapshot_id))
         outcome.notified = failure is None
         if failure:
-            problems.append(failure)
+            problems.append(failure + "; the change is not saved and is reported again next run")
+            save = False
     outcome.error = "; ".join(problems) or None
+    if not save:
+        outcome.snapshot_id = None
+        return outcome
+    try:
+        save_scan(result, config)
+    except Exception as exc:  # noqa: BLE001 — a failed save must not kill the watch loop
+        return WatchRun(run=run, started_at=started, ok=False, error=f"snapshot not saved: {exc}", exception=exc)
     return outcome
 
 
@@ -267,11 +277,8 @@ def build_status_payload(source: str, status: str, error: Optional[str] = None) 
         )
     else:
         summary = f"PlumbScout: scan of {source} is working again."
-    summary = _chat_safe(summary)
     return {
-        "text": summary,
-        "content": summary[:2000],
-        "allowed_mentions": _NO_MENTIONS,
+        **_chat_fields(summary),
         "source": source,
         "status": status,
         "error": error,

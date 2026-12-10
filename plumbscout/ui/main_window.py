@@ -245,13 +245,8 @@ class PlumbScoutMainWindow(QMainWindow):
     # ------------------------------------------------------------------
     # Public / Testable Coordination Methods
     # ------------------------------------------------------------------
-    @property
-    def current_config(self) -> PlumbScoutConfig:
-        """Return the active merged PlumbScoutConfig."""
-        return self._build_merged_config()
-
-    def apply_config(self, config: PlumbScoutConfig) -> None:
-        """Propagate a PlumbScoutConfig to all panels."""
+    def apply_config(self, config: PlumbScoutConfig) -> bool:
+        """Propagate a PlumbScoutConfig to all panels. False when its alerts block is invalid."""
         self._config = config
         self.schema_mapper.set_config(config)
         self.scanner_panel.set_config(config)
@@ -265,14 +260,15 @@ class PlumbScoutMainWindow(QMainWindow):
                 self.diff_panel.set_alert_rules(AlertRules.from_dict(config.extras["alerts"]))
             except ConfigValidationError as exc:
                 self.set_status(f"Config error: {exc}")
-                return
+                return False
         self.set_status("Configuration applied.")
+        return True
 
     def load_config_file(self, path: str | Path) -> PlumbScoutConfig:
         """Load configuration from a JSON file and apply it to all panels."""
         cfg = load_config(path)
-        self.apply_config(cfg)
-        self.set_status(f"Loaded configuration: {Path(path).name}")
+        if self.apply_config(cfg):
+            self.set_status(f"Loaded configuration: {Path(path).name}")
         return cfg
 
     def load_demo_example(self) -> None:

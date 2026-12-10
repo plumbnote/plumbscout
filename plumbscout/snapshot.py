@@ -85,7 +85,8 @@ class SnapshotHistory:
     # ------------------------------------------------------------------
     # Atomic save
     # ------------------------------------------------------------------
-    def save_snapshot(self, records: List[Dict[str, Any]], skipped_rows: int = 0) -> str:
+    def save_snapshot(self, records: List[Dict[str, Any]], skipped_rows: int = 0,
+                      snap_id: Optional[str] = None) -> str:
         """Persist a snapshot atomically.
 
         Args:
@@ -95,7 +96,7 @@ class SnapshotHistory:
             The UUID of the created snapshot.
         """
         self._history_dir.mkdir(parents=True, exist_ok=True)
-        snap_id = str(uuid.uuid4())
+        snap_id = snap_id or str(uuid.uuid4())
         # Canonicalize records so Decimal values become strings before JSON serialization
         canonical_records = _canonical(records)
         # created_at orders history, so keep it strictly increasing: back-to-back saves can

@@ -246,11 +246,11 @@ class Retriever:
                             f"Response from {safe_url} did not finish within {self.config.timeout:g} seconds"
                         )
                 raw = b"".join(chunks)
-                charset = response.headers.get_content_charset() or "utf-8"
+                charset = response.headers.get_content_charset()
                 try:
-                    content = raw.decode(charset, errors="replace")
+                    content = raw.decode(charset, errors="replace") if charset else decode_html(raw)[0]
                 except LookupError:  # server sent an unknown charset name
-                    content = raw.decode("utf-8", errors="replace")
+                    content = decode_html(raw)[0]
         except HTTPError as e:
             raise RetrievalError(f"HTTP {e.code} fetching {safe_url}: {e.reason}")
         except URLError as e:
@@ -310,3 +310,25 @@ class Retriever:
                     removed += 1
         return removed
 
+
+_META_CHARSET_RE = re.compile(rb"""<meta[^>]+charset\s*=\s*["']?\s*([A-Za-z0-9_.:-]+)""", re.IGNORECASE)
+
+
+def decode_html(raw: bytes) -> "tuple[str, Optional[str]]":
+    """Decode a saved web page: UTF-8 (BOM or not), else the ``<meta charset>``, else Windows-1252.
+
+    Returns ``(text, warning)``; ``warning`` is set when the encoding had to be guessed.
+    """
+    try:
+        return raw.decode("utf-8-sig"), None
+    except UnicodeDecodeError:
+        pass
+    match = _META_CHARSET_RE.search(raw[:4096])
+    if match:
+        name = match.group(1).decode("ascii", "replace")
+        try:
+            return raw.decode(name), None
+        except (LookupError, UnicodeDecodeError):
+            pass
+    # shortcut: cp1252 is the usual encoding of a non-UTF-8 page saved on Windows; anything else is a guess.
+    return raw.decode("cp1252", errors="replace"), "page is not UTF-8 and declares no usable charset; read it as Windows-1252"

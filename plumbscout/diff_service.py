@@ -11,7 +11,7 @@ from typing import Any, Dict, Iterable, List, Optional
 
 from .config import PlumbScoutConfig, config_to_dict  # noqa: F401  (re-exported)
 from .extraction import Extractor, ValidationError, parse_html_table
-from .retrieval import Retriever
+from .retrieval import Retriever, decode_html  # noqa: F401  (decode_html re-exported)
 from .snapshot import SnapshotHistory, canonical_data, decimal_str
 
 
@@ -38,10 +38,11 @@ def _record_map(records: List[Dict[str, Any]], price_fields: Iterable[str] = ())
     for record in records:
         if not isinstance(record, dict):
             continue
-        key = record.get("unique_key", "")
+        # Older versions kept line breaks inside cells; the same product must keep the same key.
+        key = " ".join(str(record.get("unique_key") or "").split())
         if not key:
             continue
-        indexed[str(key)] = canonical_data(record.get("data"), price_fields)
+        indexed[key] = canonical_data(record.get("data"), price_fields)
     return indexed
 
 
@@ -443,29 +444,6 @@ def _extract(html: str, config: PlumbScoutConfig) -> "tuple[List[Dict[str, Any]]
     return records, extractor.warnings, extractor.unreadable
 
 
-_META_CHARSET_RE = re.compile(rb"""<meta[^>]+charset\s*=\s*["']?\s*([A-Za-z0-9_.:-]+)""", re.IGNORECASE)
-
-
-def decode_html(raw: bytes) -> "tuple[str, Optional[str]]":
-    """Decode a saved web page: UTF-8 (BOM or not), else the ``<meta charset>``, else Windows-1252.
-
-    Returns ``(text, warning)``; ``warning`` is set when the encoding had to be guessed.
-    """
-    try:
-        return raw.decode("utf-8-sig"), None
-    except UnicodeDecodeError:
-        pass
-    match = _META_CHARSET_RE.search(raw[:4096])
-    if match:
-        name = match.group(1).decode("ascii", "replace")
-        try:
-            return raw.decode(name), None
-        except (LookupError, UnicodeDecodeError):
-            pass
-    # shortcut: cp1252 is the usual encoding of a non-UTF-8 page saved on Windows; anything else is a guess.
-    return raw.decode("cp1252", errors="replace"), "page is not UTF-8 and declares no usable charset; read it as Windows-1252"
-
-
 def read_source(source: str, config: PlumbScoutConfig, offline: bool = False, refresh: bool = False,
                 warnings: Optional[List[str]] = None) -> "tuple[str, bool]":
     """Return ``(html, from_cache)`` for a local file path or an allowlisted http(s) URL.
@@ -558,23 +536,29 @@ def run_scan_workflow(
     return result
 
 
+def is_unchanged(result: Dict[str, Any]) -> bool:
+    """True when a scan from :func:`run_scan_workflow` matches the latest snapshot exactly."""
+    counts = result["diff"].get("counts") or {}
+    return (
+        result["previous_snapshot_id"] is not None
+        and not any(counts.get(k) for k in ("added", "changed", "removed"))
+        and result["previous_skipped_rows"] == result["skipped_rows"]
+    )
+
+
 def save_scan(result: Dict[str, Any], config: PlumbScoutConfig) -> Optional[str]:
     """Store a scan from :func:`run_scan_workflow` and prune old snapshots.
 
     A scan identical to the latest snapshot is not stored again (``result["unchanged"]``
     becomes True and ``snapshot_id`` is the existing one), so history grows only with changes.
+    A ``snapshot_id`` already set in ``result`` becomes the new snapshot's id.
     """
-    counts = result["diff"].get("counts") or {}
-    same = (
-        result["previous_snapshot_id"] is not None
-        and not any(counts.get(k) for k in ("added", "changed", "removed"))
-        and result["previous_skipped_rows"] == result["skipped_rows"]
-    )
     history = SnapshotHistory(config.snapshot)
-    if same:
+    if is_unchanged(result):
         result.update(snapshot_id=result["previous_snapshot_id"], unchanged=True, saved=False)
     else:
-        snap_id = history.save_snapshot(result["records"], skipped_rows=result["skipped_rows"])
+        snap_id = history.save_snapshot(result["records"], skipped_rows=result["skipped_rows"],
+                                         snap_id=result["snapshot_id"])
         result.update(snapshot_id=snap_id, saved=True)
     history.prune(config.snapshot.keep_snapshots)
     return result["snapshot_id"]

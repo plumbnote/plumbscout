@@ -208,7 +208,7 @@ def _print_alerts(violations) -> None:
 
 def _cmd_scan(args) -> int:
     """Scan local HTML or URL, compare against latest snapshot, persist new snapshot, export report."""
-    cfg = _config_from_args(args)
+    cfg = _config_from_args(args, scanning=True)
     rules = _alert_rules_from_args(args)
     try:
         # A manual scan reads the live page; the cache is only for --offline.
@@ -312,7 +312,7 @@ def _cmd_watch(args) -> int:
     if args.max_runs is not None and args.max_runs < 1:
         return _fail("Error: --max-runs must be >= 1")
 
-    cfg = _config_from_args(args)
+    cfg = _config_from_args(args, scanning=True)
     rules = _alert_rules_from_args(args)
     total_alerts = 0
     last_failure = None  # exception of the latest run, None when it worked
@@ -404,10 +404,11 @@ def _add_alert_args(parser, stop_text: str = "Exit with status 1 when an alert r
     parser.add_argument("--fail-on-alert", action="store_true", help=stop_text)
 
 
-def _config_from_args(args) -> PlumbScoutConfig:
+def _config_from_args(args, scanning: bool = False) -> PlumbScoutConfig:
     if getattr(args, "config", None):
-        cfg = _load_config_from_file(args.config)
-        _warn_legacy_history(cfg, args.config)
+        cfg = load_config(args.config)
+        if scanning:  # only a scan or watch starts a new baseline
+            _warn_legacy_history(cfg, args.config)
         return cfg
     return PlumbScoutConfig.from_dict(dict(DEFAULT_CONFIG))
 
@@ -435,7 +436,7 @@ def _warn_legacy_history(cfg: PlumbScoutConfig, config_path: Path) -> None:
 
 def _cmd_import_history(args) -> int:
     """Copy (never move) an older history folder into the config's history folder."""
-    cfg = _load_config_from_file(args.config)
+    cfg = load_config(args.config)
     destination = cfg.snapshot.history_dir
     source = args.source or find_legacy_history(destination, _legacy_history_candidates(args.config))
     if source is None:
@@ -458,11 +459,6 @@ def _add_mass_removal_arg(parser) -> None:
         help="Accept a scan in which more than half of the known products disappeared "
              "(by default it is rejected as a broken extraction and nothing is saved)",
     )
-
-
-def _load_config_from_file(path: Path) -> PlumbScoutConfig:
-    """Load a config; errors reach main() and exit 2, never 1 (which means "alert fired")."""
-    return load_config(path)
 
 
 _EXAMPLES = """examples:

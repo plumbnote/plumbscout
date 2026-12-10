@@ -510,3 +510,10 @@ def test_empty_allowlist_is_explained(window: PlumbScoutMainWindow):
     assert "Local HTML files always work" in panel.allowlist_hint.text()
     panel.add_domain("supplier.example.com")
     assert not panel.allowlist_hint.isVisible()
+
+
+def test_a_bad_alerts_block_stays_visible_after_loading(window: PlumbScoutMainWindow, tmp_path: Path):
+    path = tmp_path / "bad.json"
+    path.write_text(json.dumps({"alerts": {"max_removed_count": "5"}}), encoding="utf-8")
+    window.load_config_file(path)
+    assert window._status_label.text().startswith("Config error:")
