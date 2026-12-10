@@ -7,7 +7,7 @@ import sys
 import traceback
 from pathlib import Path
 
-from . import __version__
+from . import __version__, mcp
 from .alerts import AlertRules, evaluate_diff_alerts
 from .config import PlumbScoutConfig, ConfigValidationError, config_to_dict, legacy_history_candidates, load_config, read_config_json
 from .diff_service import (
@@ -412,6 +412,7 @@ _EXAMPLES = """examples:
   plumbscout scan https://supplier.example/prices --config scout.json --max-rise 5 --fail-on-alert
   plumbscout diff old.html new.html --config scout.json --report changes.md
   plumbscout watch https://supplier.example/prices --config scout.json --every 6h
+  plumbscout mcp setup --client claude-desktop     use it from Claude, Cursor, VS Code, Codex...
 
 Run "plumbscout <command> --help" for a command's options. Exit codes: 0 ok, 1 alert
 (with --fail-on-alert), 2 usage/config/input error, 3 network or runtime error, 130 interrupted.
@@ -518,6 +519,24 @@ def main(argv=None) -> int:
 
     gui_parser = subparsers.add_parser("gui", help="Launch the PlumbScout native Qt 6 desktop app")
     gui_parser.set_defaults(func=_cmd_gui)
+
+    mcp_parser = subparsers.add_parser(
+        "mcp", help="Run the local MCP server for AI apps (stdio), or 'mcp setup' to connect one",
+        description="With no subcommand: serve PlumbScout's tools over stdio to Claude, Cursor, VS Code or a "
+                    "terminal agent. The tools only read local files; none fetches a URL or sends a webhook.",
+    )
+    mcp_parser.set_defaults(func=lambda a: mcp.cmd_mcp_serve())
+    setup_parser = mcp_parser.add_subparsers(dest="mcp_command", metavar="setup").add_parser(
+        "setup", help="Connect PlumbScout to an AI app (no --client: list what each client needs)")
+    setup_parser.add_argument("--client", choices=mcp.CLIENTS, help="The app to connect")
+    setup_parser.add_argument("--print", dest="print_only", action="store_true",
+                              help="Print the entry or command and change no file")
+    setup_parser.set_defaults(func=lambda a: mcp.cmd_mcp_setup(a.client, a.print_only))
+
+    skill_parser = subparsers.add_parser("skill", help="Install the PlumbScout Claude skill, or print where it is")
+    skill_parser.add_argument("action", choices=["install", "path"],
+                              help="install: copy to ~/.claude/skills/plumbscout/; path: print the packaged file")
+    skill_parser.set_defaults(func=lambda a: mcp.cmd_skill(a.action))
 
     # Windows consoles redirected to a file or pipe use cp1252; a scraped "→" must not crash a scan.
     for stream in (sys.stdout, sys.stderr):
