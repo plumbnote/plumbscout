@@ -141,8 +141,9 @@ class HistoryPanelWidget(QWidget):
         self.legacy_source = None if has_entries else find_legacy_history(self._history_dir, self.legacy_candidates)
         if self.legacy_source is not None:
             self.legacy_label.setText(
-                f"No snapshots in {self._history_dir}, but {self.legacy_source} has snapshots from an "
-                "older version. The next scan starts a new baseline unless you copy them here."
+                f"No snapshots in {self._history_dir}, but {self.legacy_source} has snapshots, possibly "
+                "from an older version. If they belong to this catalogue, copy them here; otherwise "
+                "the next scan starts a new baseline."
             )
         self.legacy_notice.setVisible(self.legacy_source is not None)
 

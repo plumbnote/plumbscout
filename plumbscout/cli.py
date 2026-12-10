@@ -54,6 +54,14 @@ def exit_code_for(exc: BaseException) -> int:
     return EXIT_USAGE if isinstance(exc, _USER_ERRORS) else EXIT_RUNTIME
 
 
+def _fetch_failure(exc: RetrievalError, url: str = "") -> str:
+    """One fetch error line; network errors already start with "Failed to fetch <url>:"."""
+    message = str(exc)
+    if message.startswith("Failed to fetch"):
+        return message
+    return f"Failed to fetch {url}: {message}" if url else f"Failed to fetch: {message}"
+
+
 def _fail(message: str, code: int = EXIT_USAGE) -> int:
     print(message, file=sys.stderr)
     return code
@@ -208,7 +216,7 @@ def _cmd_scan(args) -> int:
             allow_mass_removal=args.allow_mass_removal,
         )
     except RetrievalError as e:
-        return _fail(f"Failed to fetch {redact_url(args.source)}: {e}", exit_code_for(e))
+        return _fail(_fetch_failure(e, redact_url(args.source)), exit_code_for(e))
     except FileNotFoundError as e:
         return _fail(str(e))
 
@@ -247,7 +255,7 @@ def _cmd_diff(args) -> int:
         old_records = extract_for_snapshot(read_source(args.old, cfg, refresh=True, warnings=warnings)[0], cfg)
         new_records = extract_for_snapshot(read_source(args.new, cfg, refresh=True, warnings=warnings)[0], cfg)
     except RetrievalError as e:
-        return _fail(f"Failed to fetch: {e}", exit_code_for(e))
+        return _fail(_fetch_failure(e), exit_code_for(e))
     except FileNotFoundError as e:
         return _fail(str(e))
     for warning in warnings:
@@ -419,9 +427,9 @@ def _warn_legacy_history(cfg: PlumbScoutConfig, config_path: Path) -> None:
     """Before 1.2.0 a relative history_dir followed the working directory; say where the old history is."""
     legacy = find_legacy_history(cfg.snapshot.history_dir, _legacy_history_candidates(config_path))
     if legacy is not None:
-        print(f"warning: no snapshots in {cfg.snapshot.history_dir}, but {legacy.resolve()} has snapshots "
-              "from an older version, so this scan starts a new baseline. To keep comparing, first run: "
-              f"plumbscout import-history --config {config_path}", file=sys.stderr)
+        print(f"warning: no snapshots in {cfg.snapshot.history_dir}, but {legacy.resolve()} has snapshots, "
+              "possibly from an older version, so this scan starts a new baseline. If they belong to this "
+              f"config, first run: plumbscout import-history --config {config_path}", file=sys.stderr)
 
 
 def _cmd_import_history(args) -> int:
@@ -461,7 +469,7 @@ _EXAMPLES = """examples:
   plumbscout templates named_catalogue > scout.json
   plumbscout scan catalogue.html --config scout.json
   plumbscout scan https://supplier.example/prices --config scout.json --max-rise 5 --fail-on-alert
-  plumbscout diff old.html new.html --report changes.md
+  plumbscout diff old.html new.html --config scout.json --report changes.md
   plumbscout watch https://supplier.example/prices --config scout.json --every 6h
 
 Run "plumbscout <command> --help" for a command's options. Exit codes: 0 ok, 1 alert

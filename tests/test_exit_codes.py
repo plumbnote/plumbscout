@@ -123,3 +123,9 @@ def test_130_watch_stopped_with_ctrl_c(workdir, monkeypatch):
     # The first scan runs for real; Ctrl+C arrives while waiting for the next one.
     monkeypatch.setattr(scheduler, "run_watch", lambda *a, **k: real(*a, sleep=ctrl_c, **k))
     assert cli.main(["watch", page, "--config", "c.json", "--every", "10s"]) == 130
+
+
+def test_network_error_message_is_not_prefixed_twice(workdir, monkeypatch, capsys):
+    monkeypatch.setattr(Retriever, "fetch", _network_down)
+    assert cli.main(["scan", "https://supplier.example/p", "--config", "c.json"]) == 3
+    assert capsys.readouterr().err.count("Failed to fetch") == 1

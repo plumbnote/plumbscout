@@ -43,3 +43,13 @@ def test_cli_empty_allowlist_is_one_line_and_exit_2(tmp_path, monkeypatch, capsy
     assert cli.main(["scan", "https://supplier.example/prices", "--config", "scout.json"]) == 2
     err = capsys.readouterr().err.strip().splitlines()
     assert len(err) == 1 and "Add it to" in err[0]
+
+
+def test_help_examples_that_read_a_page_pass_a_config(capsys):
+    # Without --config the 2-column default layout is used, which the example pages do not match.
+    with pytest.raises(SystemExit):
+        cli.main(["--help"])
+    examples = capsys.readouterr().out.split("examples:")[1]
+    for line in examples.splitlines():
+        if line.strip().startswith(("plumbscout scan", "plumbscout diff", "plumbscout watch")):
+            assert "--config" in line, line
