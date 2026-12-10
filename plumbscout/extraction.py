@@ -114,14 +114,6 @@ class TableHTMLParser(HTMLParser):
             self._stack[-1].cell.append(data)
 
 
-def parse_html_tables(html: str) -> List[List[List[str]]]:
-    """Return the data rows of every ``<table>`` (any depth), one list per table, in document order."""
-    parser = TableHTMLParser()
-    parser.feed(html)
-    parser.close()
-    return [t.rows for t in parser.tables]
-
-
 def parse_html_table(html: str) -> List[List[str]]:
     """Rows of the page's top-level tables, concatenated (what the preview pane shows)."""
     parser = TableHTMLParser()

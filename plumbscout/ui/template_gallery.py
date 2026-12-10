@@ -102,10 +102,6 @@ class TemplateGalleryDialog(QDialog):
         self.btn_apply.clicked.connect(self.apply_selected)
         self.btn_cancel.clicked.connect(self.reject)
 
-    @property
-    def selected_template(self) -> Optional[SelectorTemplate]:
-        return self._selected
-
     def apply_filter(self, query: str) -> int:
         tokens = [t for t in (query or "").strip().lower().split() if t]
         self._filtered = [
