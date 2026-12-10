@@ -1,12 +1,68 @@
+# PlumbScout
+
+PlumbScout watches a supplier's price list (a saved HTML page or an allowlisted URL) and tells you
+which products were added, changed or removed, and by how much.
+
+## Install
+
+Windows (PowerShell):
+
+```powershell
+irm https://raw.githubusercontent.com/plumbnote/plumbscout/main/install.ps1 | iex
+```
+
+macOS / Linux:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/plumbnote/plumbscout/main/install.sh | sh
+```
+
+Or with pipx (any OS, Python 3.10+):
+
+```sh
+pipx install "plumbscout @ https://github.com/plumbnote/plumbscout/archive/main.tar.gz"
+```
+
+## First run
+
+```sh
+plumbscout demo
+```
+
+No account, key, config or network. In about a second it compares two bundled sample price lists
+with the real engine, raises the price alerts, and writes HTML, CSV, Markdown, JSON and text
+reports to `./plumbscout-demo/` (plus the webhook payload `watch` would send, written to a file):
+
+```text
+6 changed, 1 added, 1 removed, 3 unchanged (10 products in this scan)
+  CHANGED  PIPE-15   price 21.80 -> 22.20 (+0.40, +1.83%)
+  CHANGED  TRV-01    price 27.50 -> 21.90 (-5.60, -20.36%)
+  CHANGED  VALVE-15  price 14.90 -> 16.90 (+2.00, +13.42%)
+  ...
+   [CRITICAL] 1 item(s) removed (threshold: >= 1): FLUX-250
+   [CRITICAL] VALVE-15.price increased by +13.42% (threshold: >= +5.0%)
+5. The supplier site goes down (supplier-site-down.html):
+   Scan rejected: No table rows found in HTML
+   History untouched (2 snapshots); nothing was reported as removed.
+```
+
+## Next steps
+
+1. Pick a layout and save it as your config: `plumbscout templates`, then
+   `plumbscout templates named_catalogue > scout.json`.
+2. Scan your supplier's page twice; the second scan shows what changed:
+   `plumbscout scan supplier.html --config scout.json` (see [Quick start](#quick-start)).
+3. Re-scan on a schedule and get a Slack or Discord message:
+   [Watch a supplier](#watch-a-supplier-and-get-alerted).
+4. Prefer a window? `plumbscout gui` opens the desktop app (Ctrl+K, then "Load Demo").
+
+---
+
 <div align="center">
 
 ![PlumbScout: catch changes in a catalogue](assets/logo.png)
 
 ### Your supplier changed a price again. PlumbScout noticed.
-
-Point it at a supplier price list (a saved HTML page or an allowlisted URL). PlumbScout extracts the
-table row by row, keeps a snapshot every time, and shows exactly which items were **added,
-changed or removed** and by how much. It can raise an alert when a price jumps.
 
 [![CI](https://github.com/plumbnote/plumbscout/actions/workflows/ci.yml/badge.svg)](https://github.com/plumbnote/plumbscout/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/plumbnote/plumbscout?color=DBCF77&label=release)](https://github.com/plumbnote/plumbscout/releases/latest)
@@ -15,13 +71,11 @@ changed or removed** and by how much. It can raise an alert when a price jumps.
 ![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-555)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-[Install](#install-one-line) · [Quick start](#quick-start-60-seconds) · [Watch & alerts](#watch-a-supplier-and-get-alerted) · [CLI](#cli-reference) · [Desktop app](#the-desktop-app) · [FAQ](#faq)
+[Install](#install) · [First run](#first-run) · [Quick start](#quick-start) · [Watch & alerts](#watch-a-supplier-and-get-alerted) · [CLI](#cli-reference) · [Desktop app](#the-desktop-app) · [FAQ](#faq)
 
 ![PlumbScout tour](docs/screenshots/tour.gif)
 
 </div>
-
----
 
 ## Why PlumbScout?
 
@@ -63,31 +117,13 @@ supplier catalogues: plumbing, electrical, hardware, parts, B2B distribution.
 - 📦 **Ships everywhere.** One-line installers, `pipx`/`uv` friendly, and a standalone Windows
   `.exe` on every release.
 
-## Install (one line)
-
-**Windows (PowerShell)**
-
-```powershell
-irm https://raw.githubusercontent.com/plumbnote/plumbscout/main/install.ps1 | iex
-```
-
-**macOS / Linux**
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/plumbnote/plumbscout/main/install.sh | sh
-```
-
-The installer uses `pipx` if you have it, then `uv`, then a private virtualenv. It never needs
-admin or sudo, never edits your shell profile, and never runs a downloaded binary. On Windows it
-also adds a **PlumbScout** Start Menu shortcut when it installs into its private virtualenv
-(not with pipx or uv). Requires Python 3.10+.
+## More ways to install
 
 <details>
-<summary>Other ways to install</summary>
+<summary>Other ways to install, and installer options</summary>
 
 ```sh
-# pipx / uv (pin a release with @v1.1.0)
-pipx install "plumbscout @ https://github.com/plumbnote/plumbscout/archive/main.tar.gz"
+# uv (pin a release by replacing main with a tag, e.g. v1.1.0)
 uv tool install "plumbscout @ https://github.com/plumbnote/plumbscout/archive/main.tar.gz"
 
 # From source (for development)
@@ -101,36 +137,15 @@ cd plumbscout && pip install -e ".[dev]"
 Installer options: `PLUMBSCOUT_REF=v1.1.0` pins a tag, `PLUMBSCOUT_INSTALL_DRY_RUN=1` prints
 the plan without changing anything. PowerShell also accepts `-Ref`, `-NoShortcut`,
 `-NoPathUpdate` and `-DryRun` when you run the script from a file.
+
+The one-line installers use `pipx` if you have it, then `uv`, then a private virtualenv. They never
+need admin or sudo, never edit your shell profile, and never run a downloaded binary. On Windows
+the installer also adds a **PlumbScout** Start Menu shortcut when it installs into its private
+virtualenv (not with pipx or uv).
 </details>
 
-## Try it in 10 seconds (offline demo)
 
-```sh
-plumbscout demo
-```
-
-It compares two bundled sample supplier price lists with the real engine, no network and no
-account, and writes the reports to `./plumbscout-demo/`:
-
-```text
-6 changed, 1 added, 1 removed, 3 unchanged (10 products in this scan)
-  CHANGED  PIPE-15   price 21.80 -> 22.20 (+0.40, +1.83%)
-  CHANGED  PIPE-22   price_currency EUR -> USD
-  CHANGED  TRV-01    price 27.50 -> 21.90 (-5.60, -20.36%)
-  CHANGED  VALVE-15  price 14.90 -> 16.90 (+2.00, +13.42%)
-  ...
-   [CRITICAL] 1 item(s) removed (threshold: >= 1): FLUX-250
-   [CRITICAL] PIPE-22: price_currency changed from EUR to USD; prices are not comparable
-   [WARNING] TRV-01.price dropped by -20.36% (threshold: <= -10.0%)
-   [CRITICAL] VALVE-15.price increased by +13.42% (threshold: >= +5.0%)
-5. The supplier site goes down (supplier-site-down.html):
-   Scan rejected: No table rows found in HTML
-   History untouched (2 snapshots); nothing was reported as removed.
-```
-
-The webhook payload is written to a file instead of being sent.
-
-## Quick start (60 seconds)
+## Quick start
 
 ```sh
 plumbscout gui                         # open the desktop app → Ctrl+K → "Load Demo"
@@ -266,7 +281,7 @@ In PlumbScout:
 - `130`: Ctrl-C, including stopping `watch`.
 
 Errors print one line to stderr (`plumbscout: error: ...`), never a traceback. Add `--debug`
-(`plumbscout --debug scan ...`) or set `PLUMB_DEBUG=1` to see the traceback.
+(`plumbscout --debug scan ...`) or set `PLUMB_DEBUG=1` (any value but empty or `0`) to see the traceback.
 
 ### Alert flags and configuration
 
@@ -349,7 +364,7 @@ optional variables change its behaviour:
 | Variable | Used by | Purpose |
 |---|---|---|
 | `QT_QPA_PLATFORM=offscreen` | desktop app, tests | Run Qt without a display (CI, servers) |
-| `PLUMB_DEBUG=1` | CLI | Print the full traceback on errors (same as `--debug`) |
+| `PLUMB_DEBUG=1` | CLI | Print the full traceback on errors (same as `--debug`; any value but empty or `0`) |
 | `PLUMBNOTE_HOME` | desktop app | Folder holding shared PlumbCenter `providers.json` / `settings.json` (default `~/.plumbnote`) |
 | `PLUMBSCOUT_REF`, `PLUMBSCOUT_METHOD`, `PLUMBSCOUT_INSTALL_DIR`, `PLUMBSCOUT_BIN_DIR`, `PLUMBSCOUT_INSTALL_DRY_RUN` | installers | Pin a tag, force `pipx`/`uv`/`venv`, choose folders, dry-run |
 
@@ -425,6 +440,12 @@ If PlumbScout saved you from a surprise price hike, a ⭐ helps other buyers fin
 
 ## More from Plumbnote
 
+- **[PlumbDoctor](https://github.com/plumbnote/plumbdoctor)**: finds the first broken handoff in a failed automation run and proves the fix.
+- **[PlumbStudio](https://github.com/plumbnote/plumbstudio)**: turns one product brief into reviewed, scheduled marketing copy, kept on your machine.
+- **[PlumbGate](https://github.com/plumbnote/plumbgate)**: allows, denies or holds an AI agent's tool call for human approval, with a tamper-evident log.
+- **[PlumbCode](https://github.com/plumbnote/plumbcode)**: when one AI coding CLI hits its limit, hands the task to the next in the same working tree.
+- **[PlumbCenter](https://github.com/plumbnote/plumbcenter)**: one window and one CLI to install, run and update every Plumbnote app.
+- **[PlumbBridge](https://github.com/plumbnote/plumbbridge)**: turns an OpenAPI description into tools an AI agent can call, as a local MCP server.
 - **[PlumbCheck](https://github.com/plumbnote/plumbcheck)**: unit tests for what your AI agent *does*: tool calls, approvals and prompt injection, replayed from fixtures in CI.
 - All projects: [github.com/plumbnote](https://github.com/plumbnote) · [plumbnote.com](https://plumbnote.com)
 

@@ -26,6 +26,21 @@ def read_config_json(path: Path | str) -> Any:
     return json.loads(raw.decode(encoding))
 
 
+def legacy_history_candidates(config_path: Optional[Path | str] = None) -> list:
+    """Where versions before 1.2.0 kept a config's history: its relative history_dir (default
+    ``.history``) under the working directory, or under the home folder (the desktop app's Start
+    Menu shortcut starts there). Shared by the CLI warning and the desktop app's notice."""
+    raw = ".history"
+    if config_path is not None:
+        try:
+            raw = read_config_json(config_path).get("history_dir") or ".history"
+        except (OSError, ValueError, AttributeError):
+            pass
+    if not isinstance(raw, str) or Path(raw).is_absolute():
+        return []  # an absolute folder did not move
+    return [Path(raw), Path.home() / raw]
+
+
 @dataclass
 class ExtractionConfig:
     """Mapping of declared output fields to expected types and optional column indexes."""

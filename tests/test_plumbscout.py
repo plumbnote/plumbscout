@@ -9,7 +9,8 @@ import pytest
 from plumbscout.config import ExtractionConfig, SnapshotConfig, RetrievalConfig, ConfigValidationError
 from plumbscout.extraction import Extractor, ValidationError, parse_fixture
 from plumbscout.retrieval import Retriever, RetrievalError
-from plumbscout.snapshot import SnapshotHistory, latest_snapshot, compare_records, _canonical
+from plumbscout.diff_service import compute_detailed_diff as compare_records
+from plumbscout.snapshot import SnapshotHistory, _canonical
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -129,18 +130,18 @@ def test_snapshot_save_load_latest_compare():
         history.save_snapshot([
             {"unique_key": "P-1", "data": {"sku": "P-1", "price": Decimal("10.00")}},
         ])
-        latest1 = latest_snapshot(cfg)
+        latest1 = history.latest_snapshot()
         assert latest1 is not None
         assert len(latest1.get("records", [])) == 1
 
         snap_id_2 = history.save_snapshot([
             {"unique_key": "P-1", "data": {"sku": "P-1", "price": Decimal("12.00")}},
         ])
-        latest2 = latest_snapshot(cfg)
+        latest2 = history.latest_snapshot()
         assert latest2 is not None
         assert latest2.get("id") == snap_id_2
 
-        report = history.compare_records(latest2.get("records", []), latest1.get("records", []))
+        report = compare_records(latest2.get("records", []), latest1.get("records", []))
         assert "P-1" in report["changed"]
         assert report["counts"]["changed"] == 1
 

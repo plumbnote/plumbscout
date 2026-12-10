@@ -114,14 +114,6 @@ class TableHTMLParser(HTMLParser):
             self._stack[-1].cell.append(data)
 
 
-def parse_html_tables(html: str) -> List[List[List[str]]]:
-    """Return the data rows of every ``<table>`` (any depth), one list per table, in document order."""
-    parser = TableHTMLParser()
-    parser.feed(html)
-    parser.close()
-    return [t.rows for t in parser.tables]
-
-
 def parse_html_table(html: str) -> List[List[str]]:
     """Rows of the page's top-level tables, concatenated (what the preview pane shows)."""
     parser = TableHTMLParser()
@@ -174,7 +166,9 @@ def parse_price(text: str, decimal_separator: Optional[str] = None) -> "tuple[De
 
     Raises ``ValueError`` when the cell is not a single number.
     """
-    match = _PRICE_RE.match(_NO_CENTS_RE.sub("", text.strip(), count=1))
+    cell = _NO_CENTS_RE.sub("", text.strip(), count=1)
+    whole_units = cell != text.strip()  # "1.234,-": every remaining separator groups thousands
+    match = _PRICE_RE.match(cell)
     if not match:
         raise ValueError(f"not a price: {text!r}")
     number = re.sub(r"[' \u00a0\u202f]", "", match.group("num"))
@@ -185,6 +179,8 @@ def parse_price(text: str, decimal_separator: Optional[str] = None) -> "tuple[De
         if number.count(decimal_separator) > 1 or not re.fullmatch(r"\d+|\d{1,3}([.,]\d{3})+", whole):
             raise ValueError(f"not a price: {text!r}")
         decimal_sep = decimal_separator if decimal_separator in number else ""
+    elif whole_units:
+        decimal_sep = ""
     elif last_comma >= 0 and last_dot >= 0:
         decimal_sep = "," if last_comma > last_dot else "."
     elif last_comma >= 0 or last_dot >= 0:

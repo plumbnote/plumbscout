@@ -67,14 +67,14 @@ if ($Method -eq 'uv' -and -not $uv) { throw 'Method uv requested but uv is not i
 if ($pipx -and ($Method -eq 'auto' -or $Method -eq 'pipx')) {
     Write-Host 'Installing PlumbScout with pipx...'
     Invoke-InstallStep -FilePath $pipx.Source -Arguments @('install', '--force', $Spec)
-    Write-Host 'Done. Run: plumbscout gui   (or plumbscout --help)'
+    Write-Host 'Done. First run: plumbscout demo   (then plumbscout --help, or plumbscout gui)'
     return
 }
 
 if ($uv -and ($Method -eq 'auto' -or $Method -eq 'uv')) {
     Write-Host 'Installing PlumbScout with uv tool...'
     Invoke-InstallStep -FilePath $uv.Source -Arguments @('tool', 'install', '--force', $Spec)
-    Write-Host 'Done. Run: plumbscout gui   (or plumbscout --help)'
+    Write-Host 'Done. First run: plumbscout demo   (then plumbscout --help, or plumbscout gui)'
     return
 }
 
@@ -147,4 +147,4 @@ if (-not $onPath -and -not $NoPathUpdate -and -not $DryRun) {
     }
 }
 
-Write-Host 'Done. Run: plumbscout gui   (or plumbscout --help)'
+Write-Host 'Done. First run: plumbscout demo   (then plumbscout --help, or plumbscout gui)'

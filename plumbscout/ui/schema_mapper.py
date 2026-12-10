@@ -26,7 +26,8 @@ from PySide6.QtWidgets import (
 )
 
 from ..config import ConfigValidationError, PlumbScoutConfig, config_to_dict, create_default_config, load_config
-from ..diff_service import decode_html, preview_html_table
+from ..diff_service import preview_html_table
+from ..retrieval import decode_html
 from ..extraction import Extractor, ValidationError
 from ..templates import SelectorTemplate
 from .template_gallery import TemplateGalleryDialog
@@ -65,7 +66,7 @@ class SchemaMapperWidget(QWidget):
     """Map HTML table columns to extraction schema and preview extracted records."""
 
     configChanged = Signal(object)
-    fullConfigLoaded = Signal(object)
+    fullConfigLoaded = Signal(object, str)  # config, file path
     htmlLoaded = Signal(str)
     demoRequested = Signal()  # the main window owns the one demo loader
 
@@ -361,7 +362,7 @@ class SchemaMapperWidget(QWidget):
         """Load flat JSON config from path (no dialogs)."""
         cfg = load_config(path)
         self.set_config(cfg)
-        self.fullConfigLoaded.emit(cfg)
+        self.fullConfigLoaded.emit(cfg, str(path))
 
     def set_base_config(self, cfg: PlumbScoutConfig) -> None:
         """Replace the non-schema settings (retrieval, history, alerts...) kept for saving."""

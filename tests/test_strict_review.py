@@ -14,7 +14,8 @@ import pytest
 from plumbscout import cli
 from plumbscout.alerts import AlertRules, evaluate_diff_alerts
 from plumbscout.config import ConfigValidationError, PlumbScoutConfig, config_to_dict, load_config
-from plumbscout.diff_service import decode_html, export_diff_markdown, run_scan_workflow
+from plumbscout.diff_service import export_diff_markdown, run_scan_workflow
+from plumbscout.retrieval import decode_html
 from plumbscout.extraction import Extractor, ValidationError, parse_html_table, parse_price
 from plumbscout.retrieval import Retriever, RetrievalError
 from plumbscout.scheduler import build_status_payload, build_webhook_payload, run_watch
@@ -367,7 +368,7 @@ def test_f10_legacy_cwd_history_is_pointed_out(tmp_path, monkeypatch, capsys):
     (tmp_path / ".history").mkdir()
     (tmp_path / ".history" / "x.json").write_text('{"id": "x", "records": []}')
     monkeypatch.chdir(tmp_path)
-    cli._config_from_args(argparse.Namespace(config=tmp_path / "cfg" / "scout.json"))
+    cli._config_from_args(argparse.Namespace(config=tmp_path / "cfg" / "scout.json"), scanning=True)
     assert "older version" in capsys.readouterr().err
 
 
