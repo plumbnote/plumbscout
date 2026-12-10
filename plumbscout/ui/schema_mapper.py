@@ -26,7 +26,8 @@ from PySide6.QtWidgets import (
 )
 
 from ..config import ConfigValidationError, PlumbScoutConfig, config_to_dict, create_default_config, load_config
-from ..diff_service import decode_html, preview_html_table
+from ..diff_service import preview_html_table
+from ..retrieval import decode_html
 from ..extraction import Extractor, ValidationError
 from ..templates import SelectorTemplate
 from .template_gallery import TemplateGalleryDialog

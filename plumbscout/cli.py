@@ -264,7 +264,7 @@ def _cmd_watch(args) -> int:
         interval = parse_interval(args.every)
         webhook = validate_webhook_url(args.webhook) if args.webhook else None
     except ValueError as e:
-        return _fail(f"{e}")
+        return _fail(str(e))
     if args.max_runs is not None and args.max_runs < 1:
         return _fail("--max-runs must be >= 1")
 
@@ -553,7 +553,7 @@ def main(argv=None) -> int:
         code = exit_code_for(e)
         known = isinstance(e, (RetrievalError, OSError)) or code == EXIT_USAGE
         detail = str(e) if known else f"unexpected {type(e).__name__}: {e} (run with --debug for details)"
-        return _fail(f"{detail}", code)
+        return _fail(detail, code)
 
 
 

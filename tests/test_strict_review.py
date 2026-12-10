@@ -14,7 +14,8 @@ import pytest
 from plumbscout import cli
 from plumbscout.alerts import AlertRules, evaluate_diff_alerts
 from plumbscout.config import ConfigValidationError, PlumbScoutConfig, config_to_dict, load_config
-from plumbscout.diff_service import decode_html, export_diff_markdown, run_scan_workflow
+from plumbscout.diff_service import export_diff_markdown, run_scan_workflow
+from plumbscout.retrieval import decode_html
 from plumbscout.extraction import Extractor, ValidationError, parse_html_table, parse_price
 from plumbscout.retrieval import Retriever, RetrievalError
 from plumbscout.scheduler import build_status_payload, build_webhook_payload, run_watch

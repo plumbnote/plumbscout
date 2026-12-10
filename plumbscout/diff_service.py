@@ -11,7 +11,7 @@ from typing import Any, Dict, Iterable, List, Optional
 
 from .config import PlumbScoutConfig, config_to_dict  # noqa: F401  (re-exported)
 from .extraction import Extractor, ValidationError, parse_html_table
-from .retrieval import Retriever, decode_html  # noqa: F401  (decode_html re-exported)
+from .retrieval import Retriever, decode_html
 from .snapshot import SnapshotHistory, canonical_data, decimal_str
 
 
