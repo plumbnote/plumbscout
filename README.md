@@ -185,7 +185,7 @@ plumbscout watch https://supplier.example.com/prices --config scout.json \
 - `--fail-on-alert` stops and exits `1` when a rule fires. Use it in cron or CI. A failure exits
   `2` when you can fix it (bad config, a page that is not a catalogue) and `3` when the network or
   disk failed, so a script can tell them apart (see [Exit codes](#exit-codes)). With `--max-runs`,
-  a watch whose last scan failed exits with that failure's code; Ctrl+C exits `130`.
+  a watch whose last scan failed exits with that failure's code; Ctrl-C exits `130`.
 - `--report latest.md` rewrites a JSON, CSV, Markdown, HTML or plain-text report after every run.
 - `scan` and `watch` always fetch the live page. `scan --offline` re-reads the last cached copy
   instead (`--refresh` is still accepted and changes nothing).
@@ -235,6 +235,7 @@ thread, so the UI never freezes on a slow supplier.
 | `plumbscout diff OLD NEW [--config F] [--report F]` | Compare two catalogue pages directly; snapshot history is not read or written |
 | `plumbscout watch SOURCE --every 6h [--webhook URL] [--max-runs N]` | Scheduled scans with alerts and notifications |
 | `plumbscout templates [ID]` | List built-in layouts, or print one as a ready config |
+| `plumbscout import-history --config F [--from DIR]` | Copy snapshots from the pre-1.2.0 history location next to the config (never moves or deletes; refuses if the destination already has snapshots) |
 | `plumbscout history [--json \| --csv] [--config F]` | List or export every snapshot (`--json`: a list of `{id, created_at, records}`, oldest first) |
 | `plumbscout compare FIXTURE [--previous SNAPSHOT]` | Compare a fixture against a snapshot |
 | `plumbscout extract FIXTURE` | Extract records from a fixture to JSON |
@@ -246,22 +247,35 @@ thread, so the UI never freezes on a slow supplier.
 
 The same table in every Plumb app:
 
-| Code | Meaning | In PlumbScout |
-|---|---|---|
-| 0 | Success; nothing wrong found | The scan, diff or watch ran (alerts only change the code with `--fail-on-alert`) |
-| 1 | Ran fine, and the result is negative | An alert rule fired and `--fail-on-alert` was given (`scan`, `diff`, `watch`) |
-| 2 | Usage, configuration or input error | Bad flags, a missing or invalid config, a missing source file, a page that is not a catalogue, a URL the allowlist or `--offline` refuses |
-| 3 | Runtime or environment error | The site is unreachable or returned an error, a report cannot be written, the bundled demo failed, an unexpected internal error |
-| 130 | Interrupted | Ctrl+C, including stopping `watch` |
+| Code | Meaning |
+|---|---|
+| 0 | Success; nothing wrong found |
+| 1 | Ran fine, and the result is negative: a problem/finding/alert/regression was found, a check failed, or a gated call was denied |
+| 2 | Usage, configuration or input error (bad flags, bad config file, unreadable/invalid/empty input) |
+| 3 | Runtime/environment error the user did not cause directly (network, I/O, missing dependency or tool, unexpected internal error) |
+| 130 | Interrupted (Ctrl-C) |
 
-Errors print one line to stderr, never a traceback. Add `--debug` (`plumbscout --debug scan ...`)
-or set `PLUMB_DEBUG=1` to see the traceback.
+In PlumbScout:
+
+- `0`: the scan, diff or watch ran. Alerts only change the code with `--fail-on-alert`.
+- `1`: an alert rule fired and `--fail-on-alert` was given (`scan`, `diff`, `watch`).
+- `2`: bad flags, a missing or invalid config, a missing source file, a page that is not a
+  catalogue, a URL the allowlist or `--offline` refuses.
+- `3`: the site is unreachable or returned an error, a report cannot be written, the bundled demo
+  failed, an unexpected internal error.
+- `130`: Ctrl-C, including stopping `watch`.
+
+Errors print one line to stderr (`plumbscout: error: ...`), never a traceback. Add `--debug`
+(`plumbscout --debug scan ...`) or set `PLUMB_DEBUG=1` to see the traceback.
+
+### Alert flags and configuration
 
 Alert flags on `scan` and `watch`: `--max-rise PCT`, `--max-drop PCT`, `--max-removed N`,
 `--max-added N` (`0` disables a rule). A currency change or a price that disappears always raises
 an alert, and so does a scan in which more than half of the known products (when there are at
 least 5) change price at once
-(often a currency or VAT switch on the supplier's side). See [Exit codes](#exit-codes).
+(often a currency or VAT switch on the supplier's side). With `--fail-on-alert` any alert exits
+`1` (see [Exit codes](#exit-codes)).
 
 <details>
 <summary>Full config reference</summary>
@@ -307,7 +321,9 @@ least 5) change price at once
   "price is no longer listed" alert when a price disappears.
 - Relative `cache_dir` and `history_dir` are resolved against the **config file's folder**, not
   the folder you run the command from. Before 1.2.0 they followed the working directory: if you
-  ran scans from another folder, move that `.history/` next to the config (or set an absolute path).
+  ran scans from another folder, PlumbScout warns and names both folders; run
+  `plumbscout import-history --config F` to copy the old snapshots next to the config (or set an
+  absolute path).
 - `keep_snapshots` (default 200) prunes the oldest snapshots after each save; `0` keeps all.
 - `table_index` (0-based, counting nested tables in document order) reads only that table.
 - Allowlist entries are normalised: case, a trailing dot, a pasted `https://` URL or path, and
@@ -379,7 +395,9 @@ so. If the page has several tables that all look like price lists, set `table_in
 **Where is my data?** For the CLI, in `.history/` (snapshots) and `.cache/` next to your config,
 or wherever `history_dir` and `cache_dir` point. The desktop app, when no config is loaded, keeps
 them in your user data folder (on Windows `%APPDATA%\Plumbnote\PlumbScout`); before 1.2.0 it
-used the folder it was started from, so move an old `.history/` there to keep it. UI preferences
+used the folder it was started from (usually your home folder). If it finds an old
+`.history/` there, the History tab shows a "Copy Old History Here" button; nothing is copied
+until you click it. UI preferences
 are stored with Qt `QSettings`.
 
 ## Contributing
