@@ -78,7 +78,7 @@ version = {attr = "plumbscout.__version__"}
 include = ["plumbscout*"]
 
 [tool.setuptools.package-data]
-plumbscout = ["skill/SKILL.md", "reference/*.md", "reference/*.json"]
+plumbscout = ["skill/SKILL.md", "reference/*.md", "reference/*.json", "assets/*.ico"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

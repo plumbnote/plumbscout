@@ -51,6 +51,45 @@ function Invoke-InstallStep {
     }
 }
 
+function Get-ToolPath {
+    # Ask pipx or uv where it puts scripts/venvs; fall back to their shared default (~\.local\...).
+    param([string]$FilePath, [string[]]$Arguments, [string]$Default)
+    if (-not $DryRun) {
+        try {
+            $out = & $FilePath @Arguments 2>$null | Select-Object -Last 1
+            if ($LASTEXITCODE -eq 0 -and $out -and $out.Trim()) { return $out.Trim() }
+        } catch { }
+    }
+    return $Default
+}
+
+function Add-StartMenuShortcut {
+    # Per-user Start Menu entry (no admin), so Windows search finds the app on every install method.
+    param([string]$Target, [string]$Icon)
+    if ($NoShortcut) { return }
+    $Programs = [Environment]::GetFolderPath('Programs')
+    $Shortcut = Join-Path $Programs 'PlumbScout.lnk'
+    if ($DryRun) {
+        Write-Host "dry-run: create Start Menu shortcut $Shortcut -> $Target"
+        return
+    }
+    if (-not $Programs -or -not (Test-Path $Target)) {
+        Write-Warning "No Start Menu shortcut: $Target was not found."
+        return
+    }
+    $shell = New-Object -ComObject WScript.Shell
+    $lnk = $shell.CreateShortcut($Shortcut)
+    $lnk.TargetPath = $Target
+    $lnk.WorkingDirectory = $env:USERPROFILE
+    $lnk.Description = 'PlumbScout - supplier catalogue price-change scanner'
+    if ($Icon -and (Test-Path $Icon)) { $lnk.IconLocation = "$Icon,0" }
+    $lnk.Save()
+    Write-Host 'Added Start Menu shortcut: PlumbScout'
+}
+
+$IconInPackage = 'Lib\site-packages\plumbscout\assets\plumbscout.ico'
+$LocalBin = Join-Path $env:USERPROFILE '.local\bin'
+
 if ($Source) {
     $Spec = $Source
     Write-Host "Source: $Spec"
@@ -67,6 +106,9 @@ if ($Method -eq 'uv' -and -not $uv) { throw 'Method uv requested but uv is not i
 if ($pipx -and ($Method -eq 'auto' -or $Method -eq 'pipx')) {
     Write-Host 'Installing PlumbScout with pipx...'
     Invoke-InstallStep -FilePath $pipx.Source -Arguments @('install', '--force', $Spec)
+    $toolBin = Get-ToolPath $pipx.Source @('environment', '--value', 'PIPX_BIN_DIR') $LocalBin
+    $toolVenvs = Get-ToolPath $pipx.Source @('environment', '--value', 'PIPX_LOCAL_VENVS') (Join-Path $env:USERPROFILE 'pipx\venvs')
+    Add-StartMenuShortcut (Join-Path $toolBin 'plumbscout-gui.exe') (Join-Path $toolVenvs "plumbscout\$IconInPackage")
     Write-Host 'Done. First run: plumbscout demo   (then plumbscout --help, or plumbscout gui)'
     return
 }
@@ -74,6 +116,9 @@ if ($pipx -and ($Method -eq 'auto' -or $Method -eq 'pipx')) {
 if ($uv -and ($Method -eq 'auto' -or $Method -eq 'uv')) {
     Write-Host 'Installing PlumbScout with uv tool...'
     Invoke-InstallStep -FilePath $uv.Source -Arguments @('tool', 'install', '--force', $Spec)
+    $toolBin = Get-ToolPath $uv.Source @('tool', 'dir', '--bin') $LocalBin
+    $toolVenvs = Get-ToolPath $uv.Source @('tool', 'dir') (Join-Path $env:APPDATA 'uv\tools')
+    Add-StartMenuShortcut (Join-Path $toolBin 'plumbscout-gui.exe') (Join-Path $toolVenvs "plumbscout\$IconInPackage")
     Write-Host 'Done. First run: plumbscout demo   (then plumbscout --help, or plumbscout gui)'
     return
 }
@@ -121,21 +166,7 @@ if ($DryRun) {
     )
 }
 
-if (-not $NoShortcut) {
-    $Programs = [Environment]::GetFolderPath('Programs')
-    $Shortcut = Join-Path $Programs 'PlumbScout.lnk'
-    if ($DryRun) {
-        Write-Host "dry-run: create Start Menu shortcut $Shortcut"
-    } elseif ($Programs -and (Test-Path $DesktopExe)) {
-        $shell = New-Object -ComObject WScript.Shell
-        $lnk = $shell.CreateShortcut($Shortcut)
-        $lnk.TargetPath = $DesktopExe
-        $lnk.WorkingDirectory = $env:USERPROFILE
-        $lnk.Description = 'PlumbScout - supplier catalogue price-change scanner'
-        $lnk.Save()
-        Write-Host "Added Start Menu shortcut: PlumbScout"
-    }
-}
+Add-StartMenuShortcut $DesktopExe (Join-Path $Venv $IconInPackage)
 
 $onPath = ($env:Path -split ';') -contains $Bin
 if (-not $onPath -and -not $NoPathUpdate -and -not $DryRun) {
