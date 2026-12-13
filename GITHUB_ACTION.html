@@ -31,7 +31,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: &quot;3.12&quot;
-      - uses: plumbnote/plumbscout@v1.3.0
+      - uses: plumbnote/plumbscout@v1.3.1
         with:
           source: https://supplier.example.com/price-list
           config: scout.json
@@ -40,7 +40,7 @@ jobs:
 step so the next run compares with this one; the complete workflow, with the commit and a Slack
 message, is <a href="https://github.com/plumbnote/plumbscout/blob/main/examples/github-action/price-watch.yml"><code>examples/github-action/price-watch.yml</code></a>.</p>
 <h2 id="check-price-list-changes-in-pull-requests">Check price-list changes in pull requests</h2>
-<pre><code class="language-yaml">      - uses: plumbnote/plumbscout@v1.3.0
+<pre><code class="language-yaml">      - uses: plumbnote/plumbscout@v1.3.1
         with:
           command: diff
           old: ${{ runner.temp }}/supplier-base.csv
