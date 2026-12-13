@@ -358,3 +358,54 @@ def compare_records(current_records: List[Dict[str, Any]],
                    price_fields: Iterable[str] = ()) -> Dict[str, List]:
     """Module‑level convenience for change detection."""
     return SnapshotHistory.compare_records(current_records, previous_records, price_fields)
+
+
+# ----------------------------------------------------------------------
+# History left behind by versions before 1.2.0
+# ----------------------------------------------------------------------
+def has_snapshots(history_dir: Path) -> bool:
+    """True when ``history_dir`` holds at least one readable snapshot."""
+    history_dir = Path(history_dir)
+    return history_dir.is_dir() and any(_read_snapshot_file(f) is not None for f in history_dir.glob("*.json"))
+
+
+def find_legacy_history(history_dir: Path, candidates: Iterable[Path]) -> Optional[Path]:
+    """Return the first candidate folder with snapshots, but only while ``history_dir`` has none.
+
+    Before 1.2.0 a relative history folder followed the working directory (the desktop app's
+    Start Menu shortcut starts in the home folder), so an upgraded user's snapshots can sit there.
+    """
+    if has_snapshots(history_dir):
+        return None
+    target = Path(history_dir).resolve()
+    for candidate in candidates:
+        candidate = Path(candidate)
+        if candidate.resolve() != target and has_snapshots(candidate):
+            return candidate
+    return None
+
+
+def copy_history(source: Path, destination: Path) -> int:
+    """Copy every snapshot (and the latest pointer) from ``source`` into ``destination``.
+
+    Never moves or deletes anything. Refuses with ``FileExistsError`` when the destination
+    already has snapshots, so two histories are never mixed. Returns the number copied.
+    """
+    import shutil
+
+    source, destination = Path(source), Path(destination)
+    if not has_snapshots(source):
+        raise FileNotFoundError(f"no snapshots in {source}")
+    if source.resolve() == destination.resolve():
+        raise ValueError(f"{source} is already the history folder")
+    if has_snapshots(destination):
+        raise FileExistsError(f"{destination} already has snapshots; nothing was copied")
+    destination.mkdir(parents=True, exist_ok=True)
+    copied = 0
+    for f in source.glob("*.json"):
+        if _read_snapshot_file(f) is not None:
+            shutil.copy2(f, destination / f.name)
+            copied += 1
+    if (source / LATEST_POINTER).is_file():
+        shutil.copy2(source / LATEST_POINTER, destination / LATEST_POINTER)
+    return copied

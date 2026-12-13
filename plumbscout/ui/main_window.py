@@ -257,6 +257,9 @@ class PlumbScoutMainWindow(QMainWindow):
         self.scanner_panel.set_config(config)
         self.history_panel.set_config(config)
         self.history_panel.refresh_history()
+        if self.history_panel.legacy_source is not None:
+            self.set_status(f"Old snapshots found in {self.history_panel.legacy_source}: "
+                            "see 4. History to copy them, or the next scan starts a new baseline.")
         if "alerts" in config.extras:  # the same thresholds the CLI uses for this config
             try:
                 self.diff_panel.set_alert_rules(AlertRules.from_dict(config.extras["alerts"]))

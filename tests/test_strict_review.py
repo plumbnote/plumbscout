@@ -365,7 +365,7 @@ def test_f10_legacy_cwd_history_is_pointed_out(tmp_path, monkeypatch, capsys):
     (tmp_path / "cfg").mkdir()
     (tmp_path / "cfg" / "scout.json").write_text("{}")
     (tmp_path / ".history").mkdir()
-    (tmp_path / ".history" / "x.json").write_text("{}")
+    (tmp_path / ".history" / "x.json").write_text('{"id": "x", "records": []}')
     monkeypatch.chdir(tmp_path)
     cli._config_from_args(argparse.Namespace(config=tmp_path / "cfg" / "scout.json"))
     assert "older version" in capsys.readouterr().err
