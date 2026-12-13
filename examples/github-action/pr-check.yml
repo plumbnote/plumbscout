@@ -26,7 +26,7 @@ jobs:
         run: |
           git fetch --depth=1 origin "${{ github.base_ref }}"
           git show "origin/${{ github.base_ref }}:prices/supplier.csv" > "$RUNNER_TEMP/supplier-base.csv"
-      - uses: plumbnote/plumbscout@main   # pin a release tag once one ships action.yml
+      - uses: plumbnote/plumbscout@v1.3.0
         with:
           command: diff
           old: ${{ runner.temp }}/supplier-base.csv

@@ -5,9 +5,8 @@ with `--fail-on-alert`, writes HTML, JSON, Markdown and JUnit reports, adds the 
 change table to the job summary, can comment the result on the pull request, and fails the step
 when an alert fires.
 
-> The Action needs a PlumbScout release newer than 1.2.0 (JUnit reports and repeated `--report`
-> arrived after 1.2.0). Until that release is on PyPI, add
-> `package: git+https://github.com/plumbnote/plumbscout@main`.
+> The Action needs PlumbScout 1.3.0 or later (JUnit reports and repeated `--report` arrived in
+> 1.3.0). The default `package: plumbscout` installs the latest release from PyPI.
 
 ## Scan a supplier every morning
 
@@ -25,7 +24,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - uses: plumbnote/plumbscout@main
+      - uses: plumbnote/plumbscout@v1.3.0
         with:
           source: https://supplier.example.com/price-list
           config: scout.json
@@ -38,7 +37,7 @@ message, is [`examples/github-action/price-watch.yml`](https://github.com/plumbn
 ## Check price-list changes in pull requests
 
 ```yaml
-      - uses: plumbnote/plumbscout@main
+      - uses: plumbnote/plumbscout@v1.3.0
         with:
           command: diff
           old: ${{ runner.temp }}/supplier-base.csv

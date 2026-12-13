@@ -2,12 +2,27 @@
 
 <!-- mcp-name: io.github.plumbnote/plumbscout -->
 
-PlumbScout watches a supplier's price list (a saved HTML page or an allowlisted URL) and tells you
-which products were added, changed or removed, and by how much.
+<div align="center">
 
-**[Documentation site](https://plumbnote.github.io/plumbscout/)** ·
-[Quickstart](docs/QUICKSTART.md) · [Connect your agent](docs/CONNECT_YOUR_AGENT.md) ·
-[GitHub Action](docs/GITHUB_ACTION.md) · [Examples](examples/) · [Troubleshooting](docs/TROUBLESHOOTING.md)
+![PlumbScout: catch changes in a catalogue](assets/logo.png)
+
+![PlumbScout tour](docs/screenshots/tour.gif)
+
+[![CI](https://github.com/plumbnote/plumbscout/actions/workflows/ci.yml/badge.svg)](https://github.com/plumbnote/plumbscout/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/plumbnote/plumbscout?color=be185d&label=release)](https://github.com/plumbnote/plumbscout/releases/latest)
+![Python](https://img.shields.io/badge/python-3.11%E2%80%933.13-3776AB?logo=python&logoColor=white)
+![Qt](https://img.shields.io/badge/native-PySide6%20%2F%20Qt%206-41CD52?logo=qt&logoColor=white)
+![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-555)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
+</div>
+
+**Your supplier changed a price again. PlumbScout noticed.** It watches a supplier's price list (a saved HTML page, a CSV file or an allowlisted URL) and tells you which products were added, changed or removed, and by how much.
+
+**[Documentation site](https://plumbnote.github.io/plumbscout/)** · [Quickstart](docs/QUICKSTART.md) ·
+[Install](#install) · [Desktop app](#the-desktop-app) · [CLI](#cli-reference) ·
+[Connect your agent](docs/CONNECT_YOUR_AGENT.md) · [GitHub Action](docs/GITHUB_ACTION.md) ·
+[Examples](examples/) · [Troubleshooting & FAQ](docs/TROUBLESHOOTING.md)
 
 ## Install
 
@@ -107,27 +122,6 @@ there is no Grok CLI to set up.
 
 The [Quickstart](docs/QUICKSTART.md) walks through all of this step by step.
 
----
-
-<div align="center">
-
-![PlumbScout: catch changes in a catalogue](assets/logo.png)
-
-### Your supplier changed a price again. PlumbScout noticed.
-
-[![CI](https://github.com/plumbnote/plumbscout/actions/workflows/ci.yml/badge.svg)](https://github.com/plumbnote/plumbscout/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/plumbnote/plumbscout?color=DBCF77&label=release)](https://github.com/plumbnote/plumbscout/releases/latest)
-![Python](https://img.shields.io/badge/python-3.11%E2%80%933.13-3776AB?logo=python&logoColor=white)
-![Qt](https://img.shields.io/badge/native-PySide6%20%2F%20Qt%206-41CD52?logo=qt&logoColor=white)
-![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-555)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
-
-[Install](#install) · [First run](#first-run) · [Quick start](#quick-start) · [Watch & alerts](#watch-a-supplier-and-get-alerted) · [CLI](#cli-reference) · [Desktop app](#the-desktop-app) · [Troubleshooting & FAQ](docs/TROUBLESHOOTING.md)
-
-![PlumbScout tour](docs/screenshots/tour.gif)
-
-</div>
-
 ## Why PlumbScout?
 
 Page-change monitors tell you *"something on this page changed"*. That's useless on a 2,000-row
@@ -156,7 +150,8 @@ supplier catalogues: plumbing, electrical, hardware, parts, B2B distribution.
   before contact, paces requests, and keeps a disk cache for offline re-runs.
 - 📊 **Price diff table.** KPI counters, colour-coded status, `Decimal` deltas and % change, filter
   and search. Export to **JSON, CSV, Markdown or HTML**, plus **JUnit XML** from the CLI for CI
-  dashboards. Exports are formula-injection and XSS safe. See [Reports](docs/REPORTS.md).
+  dashboards (`--report` can be repeated to write several formats in one run). Exports are
+  formula-injection and XSS safe. See [Reports](docs/REPORTS.md).
 - 🚨 **Alert rules.** Flag price rises, drops, removals or additions above your thresholds, live in
   the app and as exit codes in the CLI.
 - ⏱️ **Scheduled scans.** `plumbscout watch` re-scans on an interval and posts to **Slack, Discord or
@@ -166,9 +161,16 @@ supplier catalogues: plumbing, electrical, hardware, parts, B2B distribution.
   the full history. History is never deleted automatically: set `keep_snapshots` (or `--keep N`)
   to keep only the newest N.
 - ⌨️ **Keyboard-first.** `Ctrl+K` command palette, `Ctrl+R` scan, `Ctrl+Z / Ctrl+Y` undo/redo,
-  dark/light themes, remembered layout.
-- 📦 **Ships everywhere.** One-line installers, `pipx`/`uv` friendly, and a standalone Windows
-  `.exe` on every release.
+  `?` or `F1` for guided tours of each screen, remembered layout.
+- 🎨 **Plumbnote design system.** Sidebar navigation, a page header with *Open catalogue* and
+  *Run scan*, empty states, an error banner with *Retry* when a scan fails, and PlumbScout's pink
+  accent. Dark and light themes, plus System (follows the OS) when set in PlumbCenter.
+- 🤖 **AI agents.** A local MCP server (`plumbscout mcp`) with tools, resources and prompts, a
+  Claude Code plugin, and a Claude skill. See [below](#use-it-from-claude-cursor-vs-code-or-your-terminal-agent).
+- ✅ **GitHub Action.** `uses: plumbnote/plumbscout@v1.3.0` scans or diffs in CI, writes reports and
+  fails the step when an alert fires. See [GitHub Action](docs/GITHUB_ACTION.md).
+- 📦 **Ships everywhere.** One-line installers (with a Start Menu shortcut on Windows),
+  `pipx`/`uv` friendly, and a standalone Windows `.exe` on every release.
 
 ## More ways to install
 
@@ -176,8 +178,8 @@ supplier catalogues: plumbing, electrical, hardware, parts, B2B distribution.
 <summary>Other ways to install, and installer options</summary>
 
 ```sh
-# uv (use main instead of v1.2.0 for the development version)
-uv tool install "plumbscout @ https://github.com/plumbnote/plumbscout/archive/v1.2.0.tar.gz"
+# uv (use main instead of v1.3.0 for the development version)
+uv tool install "plumbscout @ https://github.com/plumbnote/plumbscout/archive/v1.3.0.tar.gz"
 
 # From source (for development)
 git clone https://github.com/plumbnote/plumbscout.git
@@ -187,14 +189,14 @@ cd plumbscout && pip install -e ".[dev]"
 **No Python?** Download `PlumbScout.exe` from the
 [latest release](https://github.com/plumbnote/plumbscout/releases/latest) and run it.
 
-Installer options: the installers install the v1.2.0 release; `PLUMBSCOUT_REF=main` (or another tag) changes that, `PLUMBSCOUT_INSTALL_DRY_RUN=1` prints
+Installer options: the installers install the v1.3.0 release; `PLUMBSCOUT_REF=main` (or another tag) changes that, `PLUMBSCOUT_INSTALL_DRY_RUN=1` prints
 the plan without changing anything. PowerShell also accepts `-Ref`, `-NoShortcut`,
 `-NoPathUpdate` and `-DryRun` when you run the script from a file.
 
 The one-line installers use `pipx` if you have it, then `uv`, then a private virtualenv. They never
 need admin or sudo, never edit your shell profile, and never run a downloaded binary. On Windows
-the installer also adds a **PlumbScout** Start Menu shortcut when it installs into its private
-virtualenv (not with pipx or uv).
+the installer also adds a per-user **PlumbScout** Start Menu shortcut (with the app's icon) for
+every method, pipx, uv or virtualenv, so Windows search finds the app; `-NoShortcut` skips it.
 </details>
 
 
@@ -274,7 +276,7 @@ Alert thresholds can live in your config so every run uses them:
 }
 ```
 
-**Run it free on GitHub Actions:** this repository is a GitHub Action (`uses: plumbnote/plumbscout@main`).
+**Run it free on GitHub Actions:** this repository is a GitHub Action (`uses: plumbnote/plumbscout@v1.3.0`).
 It installs PlumbScout from PyPI, runs `scan` or `diff` with `--fail-on-alert`, writes HTML, JSON,
 Markdown and JUnit reports, adds the changes to the job summary, can comment on the pull request,
 and fails the step when a price alert fires. See [GitHub Action](docs/GITHUB_ACTION.md) and the
@@ -287,15 +289,25 @@ ready workflows in [`examples/github-action`](examples/github-action/). More in
 plumbscout gui        # or: plumbscout-gui, python -m plumbscout gui, or the Start Menu shortcut
 ```
 
-| Schema Mapper | Allowlist & Cache Scanner |
+| Schema | Scanner |
 |---|---|
-| ![Schema Mapper](docs/screenshots/schema-mapper.png) | ![Scanner](docs/screenshots/scanner.png) |
-| **Price diff + alert rules** | **Snapshot history** |
+| ![Schema](docs/screenshots/schema-mapper.png) | ![Scanner](docs/screenshots/scanner.png) |
+| **Price diff + alert rules** | **History** |
 | ![Price diff](docs/screenshots/price-diff.png) | ![History](docs/screenshots/history.png) |
 
+- **Sidebar:** the four pages (Schema, Scanner, Price diff, History), then *Guide* (`?` or `F1`,
+  guided tours of each screen), *Commands* (`Ctrl+K` command palette) and the dark/light theme
+  switch (also View > Toggle dark / light theme).
+- **Page header:** the page title, *Open catalogue* (`Ctrl+O`) and the primary *Run scan*
+  (`Ctrl+R`, scans and saves a snapshot).
+- **States:** Price diff and History show an empty state until there is data, a spinner runs
+  while a scan is in progress, and a failed scan shows an error banner with *Retry*.
+- **Theme:** dark or light. If PlumbCenter's shared setting (`~/.plumbnote/settings.json`) is
+  `system`, the app follows the OS theme while it runs. The accent is PlumbScout's pink.
+- **Help menu:** *Guide and tours* and *Check for updates at startup* (see [Privacy](docs/PRIVACY.md)).
+
 The app is 100% native Qt 6: no embedded browser, no local web server. Scans run on a background
-thread, so the UI never freezes on a slow supplier. Press `?` (or F1) for guided tours of each
-screen. More in [The desktop app](docs/DESKTOP_APP.md); the design and its audits are in [docs/UI_AUDIT.md](docs/UI_AUDIT.md) and [docs/PERFORMANCE_AUDIT.md](docs/PERFORMANCE_AUDIT.md).
+thread, so the UI never freezes on a slow supplier. More in [The desktop app](docs/DESKTOP_APP.md); the design and its audits are in [docs/UI_AUDIT.md](docs/UI_AUDIT.md) and [docs/PERFORMANCE_AUDIT.md](docs/PERFORMANCE_AUDIT.md).
 
 ## CLI reference
 

@@ -37,7 +37,7 @@ jobs:
 
       - name: Scan the supplier price list
         id: scout
-        uses: plumbnote/plumbscout@main   # pin a release tag once one ships action.yml
+        uses: plumbnote/plumbscout@v1.3.0
         with:
           source: ${{ env.SUPPLIER_URL }}
           config: scout.json

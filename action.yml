@@ -84,7 +84,7 @@ runs:
         bin="$RUNNER_TEMP/plumbscout-venv/bin"; [ -d "$bin" ] || bin="$RUNNER_TEMP/plumbscout-venv/Scripts"
         "$bin/python" -m pip install --quiet --disable-pip-version-check "$PS_PACKAGE"
         if ! "$bin/plumbscout" guide --list > /dev/null 2>&1; then
-          echo "::error title=PlumbScout::$("$bin/plumbscout" --version) has no JUnit or multi-format reports; this action needs the release after 1.2.0 (or package: git+https://github.com/plumbnote/plumbscout@main)."
+          echo "::error title=PlumbScout::$("$bin/plumbscout" --version) has no JUnit or multi-format reports; this action needs PlumbScout 1.3.0 or later."
           exit 2
         fi
         echo "PS_BIN=$bin" >> "$GITHUB_ENV"
