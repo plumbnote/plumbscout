@@ -65,6 +65,7 @@ $buildArgs = @(
     "--add-data", "assets/plumbscout.ico;assets",
     # `PlumbScout.exe skill path` prints this file; plumbscout_app.py pulls in the CLI and MCP server.
     "--add-data", "plumbscout/skill/SKILL.md;plumbscout/skill",
+    "--add-data", "plumbscout/reference;plumbscout/reference",
     # The app uses only QtCore, QtGui and QtWidgets; PyInstaller's PySide6 hooks collect
     # those plus the platform plugins. Keep the rest of Qt out of the bundle.
     "--exclude-module", "PySide6.QtQml",

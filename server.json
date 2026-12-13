@@ -1,0 +1,30 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.plumbnote/plumbscout",
+  "title": "PlumbScout",
+  "description": "Compare supplier price lists saved on your computer: what changed, by how much, which alerts.",
+  "repository": {
+    "url": "https://github.com/plumbnote/plumbscout",
+    "source": "github"
+  },
+  "websiteUrl": "https://plumbnote.github.io/plumbscout/",
+  "version": "1.2.0",
+  "packages": [
+    {
+      "registryType": "pypi",
+      "registryBaseUrl": "https://pypi.org",
+      "identifier": "plumbscout",
+      "version": "1.2.0",
+      "runtimeHint": "uvx",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "mcp"
+        }
+      ]
+    }
+  ]
+}

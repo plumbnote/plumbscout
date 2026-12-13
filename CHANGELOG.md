@@ -5,6 +5,38 @@ All notable changes to PlumbScout are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **MCP resources, prompts and instructions.** The MCP server serves the config reference, the
+  config JSON Schema, the skill, the guide and one example config per built-in layout as
+  `plumbscout://` resources; offers three prompts (`compare_supplier_lists`, `map_new_supplier`,
+  `price_history_report`); sends `instructions` on `initialize`; and has a `get_reference` tool
+  with the same text for clients that only support tools.
+- **JUnit reports.** `--report junit.xml` (any `.xml`) writes JUnit XML: one failing test case per
+  alert rule that fired. `--report` can be repeated to write several formats in one run.
+- **GitHub Action.** `uses: plumbnote/plumbscout@...` installs PlumbScout from PyPI, runs `scan` or
+  `diff` with `--fail-on-alert`, writes HTML, JSON, Markdown and JUnit reports, fills the job
+  summary and can comment on the pull request. `examples/github-action/` has ready workflows.
+- **Guide.** `?` or F1 in the desktop app opens guided tours of the four screens;
+  `plumbscout guide` prints the same tours.
+- **Update check.** The desktop app checks GitHub Releases for a newer version on a background
+  thread at startup (one request, no data sent); `plumbscout check-update` does it on demand. Off
+  with Help > Check for Updates at Startup or `PLUMBSCOUT_NO_UPDATE_CHECK=1`.
+- **Claude Code plugin** (`plugins/plumbscout`, with a marketplace in `.claude-plugin/`):
+  `claude plugin install plumbscout --marketplace plumbnote/plumbscout`.
+- **MCP Registry listing** (`server.json`, `io.github.plumbnote/plumbscout`), published by the PyPI
+  workflow after each upload.
+- Documentation: `docs/` guides (quickstart, connect your agent, troubleshooting, reports, watch and
+  alerts, GitHub Action, desktop app, privacy, benchmark), a website built from them, runnable
+  `examples/`, `SUPPORT.md`, `ROADMAP.md` and `CODEOWNERS`.
+
+### Changed
+
+- The README FAQ moved to `docs/TROUBLESHOOTING.md`.
+- The GitHub Actions recipe moved to `examples/github-action/price-watch.yml` and uses the Action.
+
 ## [1.2.0] - Unreleased
 
 Prepared, not yet tagged or published.

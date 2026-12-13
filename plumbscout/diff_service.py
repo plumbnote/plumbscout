@@ -409,6 +409,33 @@ def export_diff_html(
     )
 
 
+def export_diff_junit(diff_result: Dict[str, Any], alerts: Iterable[Any] = ()) -> str:
+    """JUnit XML for CI dashboards: one test case per alert rule that fired (a failure), or one
+    passing case when none did, plus one passing case per added, changed or removed product."""
+    counts = diff_result.get("counts") or {}
+    def attr(value: Any) -> str:  # XML 1.0 forbids most control characters, even escaped
+        return html_lib.escape(re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", str(value)), quote=True)
+
+    cases = [
+        f'  <testcase classname="plumbscout.alerts" name="{attr(a.rule)}">'
+        f'<failure type="{attr(a.severity)}" message="{attr(a.message)}">{attr(a.message)}</failure></testcase>'
+        for a in alerts
+    ] or ['  <testcase classname="plumbscout.alerts" name="no alert rule fired"/>']
+    failures = len(cases) if "<failure" in cases[0] else 0
+    for row in diff_result.get("rows") or []:
+        cases.append(f'  <testcase classname="plumbscout.{attr(row.get("status", ""))}" '
+                     f'name="{attr(row.get("unique_key", ""))}"/>')
+    summary = (f"added {counts.get('added', 0)}, changed {counts.get('changed', 0)}, "
+               f"removed {counts.get('removed', 0)}, unchanged {counts.get('unchanged', 0)}")
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        f'<testsuites name="PlumbScout" tests="{len(cases)}" failures="{failures}">\n'
+        f'<testsuite name="PlumbScout price changes" tests="{len(cases)}" failures="{failures}" errors="0">\n'
+        f'  <properties><property name="summary" value="{attr(summary)}"/></properties>\n'
+        + "\n".join(cases) + "\n</testsuite>\n</testsuites>\n"
+    )
+
+
 def preview_html_table(html: str) -> Dict[str, Any]:
     """Parse an HTML table for the desktop preview pane."""
     rows = parse_html_table(html)

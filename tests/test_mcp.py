@@ -37,16 +37,16 @@ def test_subprocess_round_trip(tmp_path):
         _call(4, "extract_prices", {"path": str(tmp_path / "missing.html")}),
         "{not json",
         {"jsonrpc": "2.0", "id": 5, "method": "ping"},
-        {"jsonrpc": "2.0", "id": 6, "method": "resources/list"},
+        {"jsonrpc": "2.0", "id": 6, "method": "completion/complete"},
     )
     by_id = {a.get("id"): a for a in answers}
     assert len(answers) == 7  # the notification gets no answer
     init = by_id[1]["result"]
-    assert init["protocolVersion"] == "2024-11-05" and init["capabilities"] == {"tools": {}}
+    assert init["protocolVersion"] == "2024-11-05" and init["capabilities"] == {"tools": {}, "resources": {}, "prompts": {}}
     assert init["serverInfo"]["name"] == "plumbscout"
 
     tools = {t["name"]: t for t in by_id[2]["result"]["tools"]}
-    assert set(tools) == {"extract_prices", "compare_price_lists", "show_history", "run_demo"}
+    assert set(tools) == {"extract_prices", "compare_price_lists", "show_history", "run_demo", "get_reference"}
     for tool in tools.values():
         assert tool["description"] and tool["inputSchema"]["additionalProperties"] is False
     assert tools["compare_price_lists"]["inputSchema"]["required"] == ["old", "new"]

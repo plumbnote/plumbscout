@@ -1,7 +1,9 @@
 """PlumbScout for AI agents: a local stdio MCP server, client setup and the packaged Claude skill.
 
 Newline-delimited JSON-RPC 2.0 on stdin/stdout, standard library only. Every tool reads local
-files; none fetches a URL, sends a webhook or writes to a snapshot history.
+files; none fetches a URL, sends a webhook or writes to a snapshot history. Resources and the
+get_reference tool serve the packaged docs, config schema and template configs; prompts give
+clients ready-made starting points.
 """
 
 from __future__ import annotations
@@ -26,6 +28,15 @@ from .snapshot import SnapshotHistory
 APP, MODULE = "plumbscout", "plumbscout"
 PROTOCOL_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")  # newest first
 SKILL_FILE = Path(__file__).with_name("skill") / "SKILL.md"
+REFERENCE_DIR = Path(__file__).with_name("reference")
+INSTRUCTIONS = (
+    "PlumbScout compares supplier price lists saved on this computer (.html pages with a table, or .csv "
+    "files). Typical flow: extract_prices on a new file to check the column mapping (pass a config for "
+    "layouts other than sku in column 0 and price in column 1; read plumbscout://docs/config and "
+    "plumbscout://schema/config, or call get_reference if resources are unavailable), then "
+    "compare_price_lists for what changed, or show_history for a tracked supplier. Every tool reads local "
+    "files only: nothing is fetched, sent or saved. Quote prices and product keys exactly as returned."
+)
 
 
 class ToolError(Exception):
@@ -121,6 +132,123 @@ def run_demo() -> Dict[str, Any]:
             "report": str(out / "report.html"), "output": printed.getvalue()}
 
 
+# ---------------------------------------------------------------------------
+# Reference material: resources, and get_reference for tools-only clients
+# ---------------------------------------------------------------------------
+
+def _template_ids() -> List[str]:
+    from .templates import list_templates
+    return [t.id for t in list_templates()]
+
+
+def _example(name: str) -> str:
+    from .cli import template_config  # late import: cli imports this module
+    config = template_config(name)
+    if config is None:
+        raise ToolError(f"unknown example {name!r}; choose from {', '.join(_template_ids())}")
+    return json.dumps(config, indent=2) + "\n"
+
+
+def _guide_text() -> str:
+    from .guide import render_text
+    return render_text()
+
+
+# uri -> (name, title, mime type, reader)
+STATIC_RESOURCES: Dict[str, "tuple[str, str, str, Callable[[], str]]"] = {
+    "plumbscout://docs/config": ("config-guide", "Config reference", "text/markdown",
+                                 lambda: (REFERENCE_DIR / "config.md").read_text(encoding="utf-8")),
+    "plumbscout://schema/config": ("config-schema", "Config JSON Schema", "application/schema+json",
+                                   lambda: (REFERENCE_DIR / "config.schema.json").read_text(encoding="utf-8")),
+    "plumbscout://docs/skill": ("skill", "How an agent should use PlumbScout", "text/markdown",
+                                lambda: SKILL_FILE.read_text(encoding="utf-8")),
+    "plumbscout://docs/guide": ("guide", "Step-by-step guide to the app and CLI", "text/plain", _guide_text),
+}
+EXAMPLE_PREFIX = "plumbscout://examples/"
+TOPICS = {"config-guide": "plumbscout://docs/config", "config-schema": "plumbscout://schema/config",
+          "skill": "plumbscout://docs/skill", "guide": "plumbscout://docs/guide"}
+
+
+def resource_list() -> List[Dict[str, Any]]:
+    static = [{"uri": uri, "name": name, "title": title, "mimeType": mime}
+              for uri, (name, title, mime, _read) in STATIC_RESOURCES.items()]
+    return static + [{"uri": EXAMPLE_PREFIX + tid, "name": f"example-{tid}", "mimeType": "application/json",
+                      "title": f"Example config: {tid}"} for tid in _template_ids()]
+
+
+def read_resource(uri: str) -> Dict[str, Any]:
+    """{uri, mimeType, text} of one resource; ToolError when there is no such resource."""
+    if uri in STATIC_RESOURCES:
+        _name, _title, mime, read = STATIC_RESOURCES[uri]
+        return {"uri": uri, "mimeType": mime, "text": read()}
+    if uri.startswith(EXAMPLE_PREFIX):
+        return {"uri": uri, "mimeType": "application/json", "text": _example(uri[len(EXAMPLE_PREFIX):])}
+    raise ToolError(f"unknown resource {uri!r}")
+
+
+def get_reference(topic: str, example: Optional[str] = None) -> Dict[str, Any]:
+    if topic == "example":
+        if not example:
+            return {"examples": _template_ids(), "hint": "pass example=<name> to read one"}
+        return {"example": example, "config": json.loads(_example(example))}
+    if topic not in TOPICS:
+        raise ToolError(f"unknown topic {topic!r}; choose from {', '.join([*TOPICS, 'example'])}")
+    return {"topic": topic, "text": read_resource(TOPICS[topic])["text"]}
+
+
+# ---------------------------------------------------------------------------
+# Prompts
+# ---------------------------------------------------------------------------
+
+PROMPTS: Dict[str, "tuple[str, List[Dict[str, Any]], Callable[..., str]]"] = {
+    "compare_supplier_lists": (
+        "Explain what changed between two saved price lists of one supplier.",
+        [{"name": "old", "description": "Older price list file (.html or .csv)", "required": True},
+         {"name": "new", "description": "Newer price list file (.html or .csv)", "required": True},
+         {"name": "config", "description": "PlumbScout config JSON (optional)", "required": False}],
+        lambda old, new, config=None: (
+            f"Use the PlumbScout tool compare_price_lists with old={old!r}, new={new!r}"
+            + (f", config={config!r}" if config else "") + ". Then tell me, in this order: the alerts that "
+            "fired; the biggest price rises and drops with old and new prices and percentages; products added "
+            "and removed. If unreadable_rows_in_new is not empty, say that removed products may only be "
+            "unreadable rows. Quote prices exactly as returned and do not guess any."),
+    ),
+    "map_new_supplier": (
+        "Check that PlumbScout reads a new supplier's price list correctly and suggest a config.",
+        [{"name": "path", "description": "Saved price list file (.html or .csv)", "required": True}],
+        lambda path: (
+            f"Use the PlumbScout tool extract_prices on {path!r}. If the products or prices look wrong or many "
+            "rows are unreadable, read the resource plumbscout://docs/config (or call get_reference with "
+            "topic config-guide) and the examples (get_reference topic example), then propose a config JSON "
+            "whose column_indexes match this table, and check it with extract_prices again before showing it."),
+    ),
+    "price_history_report": (
+        "Summarise the recent price history of a tracked supplier.",
+        [{"name": "config", "description": "PlumbScout config JSON of the tracked supplier", "required": True}],
+        lambda config: (
+            f"Use the PlumbScout tool show_history with config={config!r}. Summarise each change between "
+            "snapshots (when, what was added, removed and changed), then the overall trend. "
+            "Use only the numbers the tool returned."),
+    ),
+}
+
+
+def prompt_list() -> List[Dict[str, Any]]:
+    return [{"name": name, "description": text, "arguments": args} for name, (text, args, _build) in PROMPTS.items()]
+
+
+def get_prompt(name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
+    text, args, build = PROMPTS[name]
+    missing = [a["name"] for a in args if a["required"] and not arguments.get(a["name"])]
+    unknown = [k for k in arguments if k not in {a["name"] for a in args}]
+    if missing or unknown:
+        raise ToolError(f"missing arguments {missing}" if missing else f"unknown arguments {unknown}")
+    if not all(isinstance(v, str) for v in arguments.values()):
+        raise ToolError("prompt arguments must be strings")
+    return {"description": text,
+            "messages": [{"role": "user", "content": {"type": "text", "text": build(**arguments)}}]}
+
+
 _PATH = {"type": "string", "minLength": 1}
 _CONFIG = {"type": "string", "minLength": 1,
            "description": "PlumbScout config JSON (schema and column mapping); default: sku in column 0, price in column 1"}
@@ -153,6 +281,14 @@ TOOLS: Dict[str, "tuple[Callable[..., Dict[str, Any]], str, Dict[str, Any]]"] = 
         "its summary and the file paths (sample lists, config, reports), which the other tools can then read.",
         {},
     ),
+    "get_reference": (
+        get_reference,
+        "Read PlumbScout reference text: the config guide, the config JSON Schema, the agent skill, the "
+        "step-by-step guide, or a bundled example config (topic example; omit example to list them). "
+        "Same content as the plumbscout:// resources, for clients that only support tools.",
+        {"topic": {"type": "string", "enum": [*TOPICS, "example"], "description": "What to read"},
+         "example": {"type": "string", "minLength": 1, "description": "Example name, with topic example"}},
+    ),
 }
 
 
@@ -178,6 +314,8 @@ def _check(arguments: Dict[str, Any], props: Dict[str, Any], required: List[str]
         kind = props[key]["type"]
         if kind == "string" and (not isinstance(value, str) or not value):
             return f"{key} must be a non-empty string"
+        if "enum" in props[key] and value not in props[key]["enum"]:
+            return f"{key} must be one of {', '.join(props[key]['enum'])}"
         if kind == "integer" and (isinstance(value, bool) or not isinstance(value, int) or value < 1):
             return f"{key} must be a whole number of at least 1"
     return None
@@ -223,8 +361,9 @@ def handle(message: Any) -> Optional[Dict[str, Any]]:
     if method == "initialize":
         wanted = params.get("protocolVersion")
         return _ok(ident, {"protocolVersion": wanted if wanted in PROTOCOL_VERSIONS else PROTOCOL_VERSIONS[0],
-                           "capabilities": {"tools": {}},
-                           "serverInfo": {"name": APP, "version": __version__}})
+                           "capabilities": {"tools": {}, "resources": {}, "prompts": {}},
+                           "serverInfo": {"name": APP, "title": "PlumbScout", "version": __version__},
+                           "instructions": INSTRUCTIONS})
     if method == "ping":
         return _ok(ident, {})
     if method == "tools/list":
@@ -236,6 +375,28 @@ def handle(message: Any) -> Optional[Dict[str, Any]]:
         if not isinstance(arguments, dict):
             return _error(ident, -32602, "arguments must be an object")
         return _ok(ident, call_tool(name, arguments))
+    if method == "resources/list":
+        return _ok(ident, {"resources": resource_list()})
+    if method == "resources/templates/list":
+        return _ok(ident, {"resourceTemplates": [{"uriTemplate": EXAMPLE_PREFIX + "{name}", "name": "example",
+                                                  "title": "Example config", "mimeType": "application/json"}]})
+    if method == "resources/read":
+        try:
+            return _ok(ident, {"contents": [read_resource(str(params.get("uri")))]})
+        except ToolError as exc:
+            return _error(ident, -32002, str(exc))
+    if method == "prompts/list":
+        return _ok(ident, {"prompts": prompt_list()})
+    if method == "prompts/get":
+        name, arguments = params.get("name"), params.get("arguments") or {}
+        if name not in PROMPTS:
+            return _error(ident, -32602, f"Unknown prompt: {name!r}")
+        if not isinstance(arguments, dict):
+            return _error(ident, -32602, "arguments must be an object")
+        try:
+            return _ok(ident, get_prompt(name, arguments))
+        except ToolError as exc:
+            return _error(ident, -32602, str(exc))
     return _error(ident, -32601, f"Method not found: {method}")
 
 

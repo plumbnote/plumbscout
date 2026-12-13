@@ -1,0 +1,35 @@
+# Review supplier price-list updates in pull requests.
+#
+# Put this file at .github/workflows/price-check.yml. When a pull request changes
+# prices/supplier.csv, the job compares the file on the base branch with the new one,
+# comments the alerts and the change table on the pull request (one comment, updated on
+# every push), and fails the check when an alert rule fires.
+name: Price list check
+
+on:
+  pull_request:
+    paths: [prices/supplier.csv, scout.json]
+
+permissions:
+  contents: read
+  pull-requests: write   # for the results comment
+
+jobs:
+  diff:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Get the price list from the base branch
+        run: |
+          git fetch --depth=1 origin "${{ github.base_ref }}"
+          git show "origin/${{ github.base_ref }}:prices/supplier.csv" > "$RUNNER_TEMP/supplier-base.csv"
+      - uses: plumbnote/plumbscout@main   # pin a release tag once one ships action.yml
+        with:
+          command: diff
+          old: ${{ runner.temp }}/supplier-base.csv
+          new: prices/supplier.csv
+          config: scout.json
+          args: --max-rise 5 --max-removed 1

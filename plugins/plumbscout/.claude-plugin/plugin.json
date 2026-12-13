@@ -1,0 +1,11 @@
+{
+  "name": "plumbscout",
+  "version": "1.2.0",
+  "description": "Read and compare supplier price lists saved on your computer: what was added, removed and changed, by how much, and which alerts fired.",
+  "author": { "name": "Plumbnote", "url": "https://plumbnote.com" },
+  "homepage": "https://plumbnote.github.io/plumbscout/",
+  "repository": "https://github.com/plumbnote/plumbscout",
+  "license": "MIT",
+  "keywords": ["price-monitoring", "supplier", "catalogue", "diff", "mcp"],
+  "mcpServers": "./mcp.json"
+}

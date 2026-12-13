@@ -1,0 +1,5 @@
+{
+  "mcpServers": {
+    "plumbscout": { "type": "stdio", "command": "uvx", "args": ["plumbscout", "mcp"] }
+  }
+}

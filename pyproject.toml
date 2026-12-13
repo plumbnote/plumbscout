@@ -59,6 +59,7 @@ Issues = "https://github.com/plumbnote/plumbscout/issues"
 dev = [
     "pytest>=7.0",
     "pytest-qt>=4.2",
+    "markdown>=3.4",  # scripts/build_site.py (the documentation website)
 ]
 
 [project.scripts]
@@ -76,7 +77,7 @@ version = {attr = "plumbscout.__version__"}
 include = ["plumbscout*"]
 
 [tool.setuptools.package-data]
-plumbscout = ["skill/SKILL.md"]
+plumbscout = ["skill/SKILL.md", "reference/*.md", "reference/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

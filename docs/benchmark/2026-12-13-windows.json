@@ -1,0 +1,85 @@
+{
+  "date": "2026-12-13",
+  "machine": {
+    "os": "Windows-10-10.0.26300-SP0",
+    "cpu": "13th Gen Intel(R) Core(TM) i7-13700H",
+    "logical_cpus": 20,
+    "python": "3.11.8",
+    "plumbscout": "1.2.0"
+  },
+  "repeat": 5,
+  "engine": [
+    {
+      "rows": 1000,
+      "format": "csv",
+      "read_ms": 57.4,
+      "diff_ms": 8.5,
+      "changes": {
+        "added": 10,
+        "changed": 61,
+        "removed": 10
+      }
+    },
+    {
+      "rows": 1000,
+      "format": "html",
+      "read_ms": 48.3,
+      "diff_ms": 8.5,
+      "changes": {
+        "added": 10,
+        "changed": 61,
+        "removed": 10
+      }
+    },
+    {
+      "rows": 10000,
+      "format": "csv",
+      "read_ms": 384.9,
+      "diff_ms": 116.2,
+      "changes": {
+        "added": 100,
+        "changed": 513,
+        "removed": 99
+      }
+    },
+    {
+      "rows": 10000,
+      "format": "html",
+      "read_ms": 312.6,
+      "diff_ms": 59.2,
+      "changes": {
+        "added": 100,
+        "changed": 513,
+        "removed": 99
+      }
+    },
+    {
+      "rows": 50000,
+      "format": "csv",
+      "read_ms": 1952.7,
+      "diff_ms": 350.3,
+      "changes": {
+        "added": 500,
+        "changed": 2491,
+        "removed": 490
+      }
+    },
+    {
+      "rows": 50000,
+      "format": "html",
+      "read_ms": 2148.4,
+      "diff_ms": 417.4,
+      "changes": {
+        "added": 500,
+        "changed": 2491,
+        "removed": 490
+      }
+    }
+  ],
+  "command_line": {
+    "version_ms": 864.2,
+    "diff_10000_csv_ms": 1398.6,
+    "diff_50000_html_ms": 3622.7,
+    "mcp_initialize_ms": 690.2
+  }
+}

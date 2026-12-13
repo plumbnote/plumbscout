@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import json
+import threading
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from PySide6.QtCore import QByteArray, QSettings, Qt
+from PySide6.QtCore import QByteArray, QSettings, Qt, Signal
 from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import (
     QApplication,
@@ -28,6 +29,7 @@ from ..config import ConfigValidationError, PlumbScoutConfig, config_to_dict, cr
 from ..providers import load_theme_preference, sync_provider_summary
 from .command_palette import CommandEntry, CommandPaletteDialog
 from .diff_panel import DiffPanelWidget
+from .guide_dialog import GuideDialog
 from .history_panel import HistoryPanelWidget
 from .plumbnote_watcher import PlumbnoteSyncWatcher
 from .scanner_panel import ScannerPanelWidget
@@ -42,6 +44,10 @@ class PlumbScoutMainWindow(QMainWindow):
     TAB_SCANNER = 1
     TAB_DIFF = 2
     TAB_HISTORY = 3
+    SETTING_UPDATE_CHECK = "updates/check_on_startup"
+
+    #: Result of the background update check (a message for the status bar), delivered on the UI thread.
+    updateChecked = Signal(str)
 
     def __init__(
         self,
@@ -192,6 +198,17 @@ class PlumbScoutMainWindow(QMainWindow):
 
         # Help menu
         help_menu = menu_bar.addMenu("&Help")
+        self.action_guide = QAction("&Guide and Tours", self)
+        self.action_guide.setShortcuts([QKeySequence("?"), QKeySequence(Qt.Key.Key_F1)])
+        self.action_guide.triggered.connect(self.open_guide)
+        help_menu.addAction(self.action_guide)
+        self.action_update_check = QAction("Check for &Updates at Startup", self)
+        self.action_update_check.setCheckable(True)
+        self.action_update_check.setChecked(self.update_check_enabled())
+        self.action_update_check.toggled.connect(
+            lambda on: self._settings.setValue(self.SETTING_UPDATE_CHECK, bool(on)))
+        help_menu.addAction(self.action_update_check)
+        help_menu.addSeparator()
         self.action_about = QAction("&About PlumbScout", self)
         self.action_about.triggered.connect(self._on_about)
         help_menu.addAction(self.action_about)
@@ -218,6 +235,7 @@ class PlumbScoutMainWindow(QMainWindow):
         self.scanner_panel.scanCompleted.connect(self._on_scan_completed)
         self.scanner_panel.scanFailed.connect(lambda message: self.set_status(f"Scan failed: {message}"))
         self.history_panel.compareRequested.connect(self._on_history_compare_requested)
+        self.updateChecked.connect(self.set_status)
 
     def _init_live_sync(self) -> None:
         """Start watching ~/.plumbnote/providers.json and settings.json for live changes."""
@@ -438,6 +456,7 @@ class PlumbScoutMainWindow(QMainWindow):
             CommandEntry("scan.dry_run", "Run Dry-Run Preview Scan", "Scan", "", lambda: self.scanner_panel.start_scan_async(save=False)),
             CommandEntry("history.refresh", "Refresh Snapshot History", "History", "F5", self.history_panel.refresh_history),
             CommandEntry("providers.sync", "Sync PlumbCenter Providers", "Sync", "", self._on_sync_providers_clicked),
+            CommandEntry("help.guide", "Open the Guide and Tours", "Help", "?", self.open_guide),
             CommandEntry("theme.toggle", "Toggle Dark / Light Theme", "View", "", self.toggle_theme),
             CommandEntry("export.md", "Export Price Diff as Markdown...", "Export", "", lambda: self.diff_panel._export_dialog("md")),
             CommandEntry("export.html", "Export Price Diff as HTML Report...", "Export", "", lambda: self.diff_panel._export_dialog("html")),
@@ -582,6 +601,46 @@ class PlumbScoutMainWindow(QMainWindow):
                 self.set_status(f"Saved configuration: {Path(path).name}")
             except Exception as exc:
                 QMessageBox.warning(self, "Save Failed", str(exc))
+
+    def open_guide(self) -> GuideDialog:
+        """Open (or bring back) the guided tours; a tour switches to the screen it explains."""
+        dialog = getattr(self, "_guide", None)
+        if dialog is None:
+            dialog = self._guide = GuideDialog(self.tabs.setCurrentIndex, self)
+        dialog.show()
+        dialog.raise_()
+        dialog.activateWindow()
+        return dialog
+
+    def update_check_enabled(self) -> bool:
+        """Help > Check for Updates at Startup (default on) and not PLUMBSCOUT_NO_UPDATE_CHECK."""
+        from .. import updater
+
+        stored = self._settings.value(self.SETTING_UPDATE_CHECK, True)
+        on = stored if isinstance(stored, bool) else str(stored).lower() not in ("false", "0")
+        return on and not updater.disabled_by_env()
+
+    def start_update_check(self, fetcher=None) -> Optional[threading.Thread]:
+        """Check GitHub Releases on a daemon thread, so startup never waits; says nothing when offline."""
+        from .. import updater
+
+        if not self.update_check_enabled():
+            return None
+
+        def work() -> None:
+            try:
+                result = updater.check(fetcher)
+            except Exception:  # noqa: BLE001 - offline or rate-limited: stay quiet
+                return
+            if result.update_available:
+                try:
+                    self.updateChecked.emit(result.message())
+                except RuntimeError:  # the window was closed while the check ran
+                    pass
+
+        thread = threading.Thread(target=work, name="plumbscout-update-check", daemon=True)
+        thread.start()
+        return thread
 
     def _on_about(self) -> None:
         QMessageBox.about(

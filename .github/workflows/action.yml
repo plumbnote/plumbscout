@@ -1,0 +1,79 @@
+name: GitHub Action self-test
+# Runs the repository's own action.yml as users call it, on the example price lists.
+# package: "." installs PlumbScout from this checkout, so the action is tested with the code
+# in the pull request (users get PyPI's plumbscout by default).
+on:
+  push:
+    branches: [main]
+    paths: [action.yml, plumbscout/**, examples/**, scripts/action_comment.py, .github/workflows/action.yml]
+  pull_request:
+    paths: [action.yml, plumbscout/**, examples/**, scripts/action_comment.py, .github/workflows/action.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pull-requests: write # the alert step demonstrates the results comment
+jobs:
+  action:
+    name: action (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Diff without an alert
+        id: quiet
+        uses: ./
+        with:
+          command: diff
+          old: examples/junit-for-ci/before.csv
+          new: examples/junit-for-ci/after-small-rise.csv
+          args: --max-rise 10
+          out: reports/quiet
+          artifact-name: action-quiet-${{ matrix.os }}
+          comment: 'false'
+          package: .
+      - name: Diff with alerts, reported without failing the step
+        id: alert
+        uses: ./
+        with:
+          command: diff
+          old: examples/junit-for-ci/before.csv
+          new: examples/junit-for-ci/after-big-change.csv
+          args: --max-rise 10
+          out: reports/alert
+          artifact-name: action-alert-${{ matrix.os }}
+          fail-on-alert: 'false'
+          comment: ${{ matrix.os == 'ubuntu-latest' && 'auto' || 'false' }}
+          package: .
+      - name: Scan with a config (first snapshot)
+        id: scan
+        uses: ./
+        with:
+          source: examples/scan-and-history/week1.html
+          config: examples/scan-and-history/scout.json
+          out: reports/scan
+          artifact-name: action-scan-${{ matrix.os }}
+          comment: 'false'
+          package: .
+      - name: Check outputs and reports
+        shell: bash
+        env:
+          QUIET: ${{ steps.quiet.outputs.alert }}
+          QUIET_CODE: ${{ steps.quiet.outputs.exit-code }}
+          ALERT: ${{ steps.alert.outputs.alert }}
+          ALERT_CODE: ${{ steps.alert.outputs.exit-code }}
+          SCAN_CODE: ${{ steps.scan.outputs.exit-code }}
+        run: |
+          test "$QUIET" = false && test "$QUIET_CODE" = 0
+          test "$ALERT" = true && test "$ALERT_CODE" = 1
+          test "$SCAN_CODE" = 0
+          for f in report.html report.json report.md junit.xml summary.md; do test -s "reports/alert/$f"; done
+          grep -q 'failures="2"' reports/alert/junit.xml
+          grep -q 'A-200.price increased' reports/alert/summary.md
+          ls examples/scan-and-history/history/*.json

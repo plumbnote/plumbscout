@@ -18,6 +18,9 @@ which products were added, removed or changed, by how much, and which alert rule
   between them. Read-only.
 - `run_demo()`: runs the offline demo in a new temp folder and returns the paths of two sample
   price lists and their config. Use it to show what PlumbScout does, or to try the other tools.
+- `get_reference(topic, example?)`: the config guide, the config JSON Schema, this skill, the
+  step-by-step guide, or an example config (`topic: "example"`). The same text is also served as
+  the resources `plumbscout://docs/config`, `plumbscout://schema/config` and `plumbscout://examples/{name}`.
 
 Without `config`, column 0 is the SKU and column 1 the price. For other layouts, write a config
 (see `plumbscout templates`) and pass its path. A config's `alerts` block sets the alert rules.
