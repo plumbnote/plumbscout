@@ -24,7 +24,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - uses: plumbnote/plumbscout@v1.3.0
+      - uses: plumbnote/plumbscout@v1.3.1
         with:
           source: https://supplier.example.com/price-list
           config: scout.json
@@ -37,7 +37,7 @@ message, is [`examples/github-action/price-watch.yml`](https://github.com/plumbn
 ## Check price-list changes in pull requests
 
 ```yaml
-      - uses: plumbnote/plumbscout@v1.3.0
+      - uses: plumbnote/plumbscout@v1.3.1
         with:
           command: diff
           old: ${{ runner.temp }}/supplier-base.csv

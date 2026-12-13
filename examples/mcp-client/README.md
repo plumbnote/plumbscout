@@ -9,7 +9,7 @@ python client.py
 ```
 
 ```text
-Connected to plumbscout 1.3.0
+Connected to plumbscout 1.3.1
 Tools:     extract_prices, compare_price_lists, show_history, run_demo, get_reference
 Prompts:   compare_supplier_lists, map_new_supplier, price_history_report
 Resources: plumbscout://docs/config, plumbscout://schema/config, plumbscout://docs/skill, plumbscout://docs/guide ...

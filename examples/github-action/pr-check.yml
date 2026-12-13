@@ -26,7 +26,7 @@ jobs:
         run: |
           git fetch --depth=1 origin "${{ github.base_ref }}"
           git show "origin/${{ github.base_ref }}:prices/supplier.csv" > "$RUNNER_TEMP/supplier-base.csv"
-      - uses: plumbnote/plumbscout@v1.3.0
+      - uses: plumbnote/plumbscout@v1.3.1
         with:
           command: diff
           old: ${{ runner.temp }}/supplier-base.csv
