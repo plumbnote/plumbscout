@@ -11,6 +11,8 @@ from PySide6.QtWidgets import (
     QCheckBox,
     QDoubleSpinBox,
     QFileDialog,
+    QFormLayout,
+    QFrame,
     QHBoxLayout,
     QInputDialog,
     QLabel,
@@ -34,6 +36,9 @@ from ..config import (
 )
 from ..diff_service import run_scan_workflow
 from ..retrieval import Retriever
+from plumbnote_common.qt.widgets import Banner, Spinner
+
+from . import theme
 
 
 class _ScanWorker(QThread):
@@ -90,27 +95,52 @@ class ScannerPanelWidget(QWidget):
         self._last_scan_was_scheduled = False
         self.auto_scan_timer = QTimer(self)
         self.auto_scan_timer.timeout.connect(self._on_auto_scan_tick)
+        self._last_save = True  # what Retry repeats
         self._build_ui()
         self.set_config(self._config)
 
+    @staticmethod
+    def _card(parent: QWidget, title: str) -> tuple:
+        card = QFrame(parent)
+        card.setProperty("panel", True)
+        lay = QVBoxLayout(card)
+        lay.setContentsMargins(16, 12, 16, 16)
+        lay.setSpacing(10)
+        heading = QLabel(title, card)
+        heading.setProperty("role", "sectionTitle")
+        lay.addWidget(heading)
+        form = QFormLayout()
+        form.setHorizontalSpacing(12)
+        form.setVerticalSpacing(8)
+        form.setLabelAlignment(form.labelAlignment())
+        lay.addLayout(form)
+        return card, form
+
     def _build_ui(self) -> None:
         root = QVBoxLayout(self)
+        root.setSpacing(12)
 
+        self.error_banner = Banner("danger", "", "Retry", self)
+        self.error_banner.hide()
+        self.error_banner.action_clicked.connect(lambda: self.start_scan_async(save=self._last_save))
+        root.addWidget(self.error_banner)
+
+        source_card, source_form = self._card(self, "Source")
         src_row = QHBoxLayout()
         self.source_edit = QLineEdit(self)
         self.source_edit.setPlaceholderText("Local HTML path or https://allowed.example.com/…")
-        self.btn_browse_html = QPushButton("Browse HTML", self)
-        src_row.addWidget(QLabel("Source path/URL:", self))
+        self.btn_browse_html = QPushButton("Browse…", self)
         src_row.addWidget(self.source_edit, 1)
         src_row.addWidget(self.btn_browse_html)
-        root.addLayout(src_row)
+        source_form.addRow("Catalogue", src_row)
 
         allow_row = QHBoxLayout()
         self.allowlist = QListWidget(self)
-        self.allowlist.setMaximumHeight(100)
+        self.allowlist.setMaximumHeight(88)
         allow_btns = QVBoxLayout()
-        self.btn_add_domain = QPushButton("Add Domain", self)
-        self.btn_remove_domain = QPushButton("Remove Domain", self)
+        self.btn_add_domain = QPushButton("Add domain", self)
+        self.btn_remove_domain = QPushButton("Remove domain", self)
+        self.btn_remove_domain.setProperty("variant", "ghost")
         allow_btns.addWidget(self.btn_add_domain)
         allow_btns.addWidget(self.btn_remove_domain)
         allow_btns.addStretch(1)
@@ -118,6 +148,7 @@ class ScannerPanelWidget(QWidget):
         self.allowlist_hint = QLabel(
             "Empty: no website can be fetched. Local HTML files always work. "
             "Add a supplier's domain to scan its page by URL.", self)
+        self.allowlist_hint.setProperty("role", "muted")
         self.allowlist_hint.setWordWrap(True)
         allow_col = QVBoxLayout()
         allow_col.addWidget(self.allowlist, 1)
@@ -125,11 +156,12 @@ class ScannerPanelWidget(QWidget):
         model = self.allowlist.model()
         for signal in (model.rowsInserted, model.rowsRemoved, model.modelReset):
             signal.connect(self._update_allowlist_hint)
-        allow_row.addWidget(QLabel("Allowlist:", self))
         allow_row.addLayout(allow_col, 1)
         allow_row.addLayout(allow_btns)
-        root.addLayout(allow_row)
+        source_form.addRow("Allowed domains", allow_row)
+        root.addWidget(source_card)
 
+        options_card, options_form = self._card(self, "Options")
         opts_row = QHBoxLayout()
         self.spin_max_redirects = QSpinBox(self)
         self.spin_max_redirects.setRange(0, 20)
@@ -137,27 +169,24 @@ class ScannerPanelWidget(QWidget):
         self.spin_pacing.setRange(0.0, 3600.0)
         self.spin_pacing.setDecimals(2)
         self.spin_pacing.setSingleStep(0.25)
-        opts_row.addWidget(QLabel("Max Redirects:", self))
         opts_row.addWidget(self.spin_max_redirects)
-        opts_row.addSpacing(16)
-        opts_row.addWidget(QLabel("Pacing Delay (s):", self))
+        opts_row.addSpacing(24)
+        opts_row.addWidget(QLabel("Pacing delay (s)", self))
+        opts_row.addSpacing(8)
         opts_row.addWidget(self.spin_pacing)
         opts_row.addStretch(1)
-        root.addLayout(opts_row)
+        options_form.addRow("Max redirects", opts_row)
 
-        dir_row = QHBoxLayout()
         self.cache_edit = QLineEdit(self)
         self.history_edit = QLineEdit(self)
-        self.btn_pick_cache = QPushButton("Cache Dir…", self)
-        self.btn_pick_history = QPushButton("History Dir…", self)
-        dir_row.addWidget(QLabel("Cache Dir:", self))
-        dir_row.addWidget(self.cache_edit, 1)
-        dir_row.addWidget(self.btn_pick_cache)
-        dir_row.addSpacing(12)
-        dir_row.addWidget(QLabel("History Dir:", self))
-        dir_row.addWidget(self.history_edit, 1)
-        dir_row.addWidget(self.btn_pick_history)
-        root.addLayout(dir_row)
+        self.btn_pick_cache = QPushButton("Choose…", self)
+        self.btn_pick_history = QPushButton("Choose…", self)
+        for edit, button, label in ((self.cache_edit, self.btn_pick_cache, "Cache folder"),
+                                    (self.history_edit, self.btn_pick_history, "History folder")):
+            row = QHBoxLayout()
+            row.addWidget(edit, 1)
+            row.addWidget(button)
+            options_form.addRow(label, row)
 
         for widget, name in (
             (self.source_edit, "Source path or URL"),
@@ -170,14 +199,15 @@ class ScannerPanelWidget(QWidget):
             widget.setAccessibleName(name)
 
         flags_row = QHBoxLayout()
-        # Scans always fetch the live page; the disk cache only serves Offline Mode.
-        self.chk_offline = QCheckBox("Offline Mode (use cached copy)", self)
+        # Scans always fetch the live page; the disk cache only serves Offline mode.
+        self.chk_offline = QCheckBox("Offline mode (use cached copy)", self)
         flags_row.addWidget(self.chk_offline)
         self.chk_allow_mass_removal = QCheckBox("Accept mass removal", self)
         self.chk_allow_mass_removal.setToolTip(
             "A scan that loses more than half of the known products is rejected as a broken page.\n"
             "Tick this once if the supplier really did remove them; it unticks after the next scan."
         )
+        flags_row.setSpacing(16)
         flags_row.addWidget(self.chk_allow_mass_removal)
         flags_row.addSpacing(24)
         self.chk_auto_scan = QCheckBox("Auto-scan every", self)
@@ -191,22 +221,30 @@ class ScannerPanelWidget(QWidget):
         flags_row.addWidget(self.spin_auto_minutes)
         flags_row.addWidget(self.auto_scan_status)
         flags_row.addStretch(1)
-        root.addLayout(flags_row)
+        options_form.addRow("", flags_row)
+        root.addWidget(options_card)
 
         action_row = QHBoxLayout()
-        self.btn_scan_save = QPushButton("Scan && Save Snapshot", self)
-        self.btn_dry_run = QPushButton("Dry-Run Preview", self)
-        self.btn_clear_cache = QPushButton("Clear Cache", self)
+        self.btn_scan_save = QPushButton("Scan && save snapshot", self)
+        self.btn_scan_save.setProperty("variant", "primary")
+        self.btn_dry_run = QPushButton("Dry-run preview", self)
+        self.btn_clear_cache = QPushButton("Clear cache", self)
+        self.btn_clear_cache.setProperty("variant", "danger")
+        self.spinner = Spinner(theme.current_tokens().text_muted, 14, self)
         action_row.addWidget(self.btn_scan_save)
         action_row.addWidget(self.btn_dry_run)
-        action_row.addWidget(self.btn_clear_cache)
+        action_row.addWidget(self.spinner)
         action_row.addStretch(1)
+        action_row.addWidget(self.btn_clear_cache)
         root.addLayout(action_row)
 
+        log_title = QLabel("Activity log", self)
+        log_title.setProperty("role", "sectionTitle")
         self.log = QPlainTextEdit(self)
+        self.log.setObjectName("logOutput")
         self.log.setReadOnly(True)
-        self.log.setMinimumHeight(160)
-        root.addWidget(QLabel("Activity Log", self))
+        self.log.setMinimumHeight(120)
+        root.addWidget(log_title)
         root.addWidget(self.log, 1)
 
         self.btn_browse_html.clicked.connect(self._on_browse_html)
@@ -313,6 +351,15 @@ class ScannerPanelWidget(QWidget):
     def _set_scanning_state(self, scanning: bool) -> None:
         self.btn_scan_save.setEnabled(not scanning)
         self.btn_dry_run.setEnabled(not scanning)
+        if scanning:
+            self.error_banner.hide()
+            self.spinner.start()
+        else:
+            self.spinner.stop()
+
+    def refresh_theme(self) -> None:
+        """Re-tint the spinner for the current theme."""
+        self.spinner.set_icon_color(theme.current_tokens().text_muted)
 
     def start_scan_async(self, save: bool = True) -> bool:
         """Start the scan workflow on a background QThread; returns True if launched."""
@@ -335,6 +382,7 @@ class ScannerPanelWidget(QWidget):
         self._config = cfg
         self._last_result = None
         self._last_scan_was_scheduled = False
+        self._last_save = save
         mode ="save snapshot" if save else "dry-run"
         self._log(f"Starting scan ({mode}): {source}")
         self._set_scanning_state(True)
@@ -404,7 +452,7 @@ class ScannerPanelWidget(QWidget):
         for warning in result.get("warnings") or []:
             self._log(f"Warning: {warning}")
         if result.get("from_cache"):
-            self._log("Used the cached copy of this page; untick Offline Mode to fetch it again.")
+            self._log("Used the cached copy of this page; untick Offline mode to fetch it again.")
         if result.get("previous_snapshot_id") is None:
             # Nothing to compare with yet: not "10 added", a baseline (as the CLI says).
             self._log(
@@ -425,6 +473,7 @@ class ScannerPanelWidget(QWidget):
         self._set_scanning_state(False)
         self._last_result = None
         self._log(f"Scan failed: {error_message}")
+        self.error_banner.show_message("danger", f"Scan failed: {error_message}", "Retry")
         self.scanFailed.emit(error_message)
 
     def _on_worker_cleanup(self) -> None:
@@ -456,7 +505,7 @@ class ScannerPanelWidget(QWidget):
             return
         answer = QMessageBox.question(
             self,
-            "Confirm Clear Cache",
+            "Confirm Clear cache",
             f"Remove PlumbScout cache entries (*.json SHA-256 cache files) from:\n\n{cache_dir}\n\n"
             "Unrelated files in this folder will not be deleted.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,

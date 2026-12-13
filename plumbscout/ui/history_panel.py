@@ -9,6 +9,7 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QFileDialog,
+    QFrame,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -23,6 +24,9 @@ from PySide6.QtWidgets import (
 from ..config import PlumbScoutConfig, config_to_dict, create_default_config, legacy_history_candidates
 from ..diff_service import compare_snapshots_by_id
 from ..snapshot import SnapshotHistory, copy_history, find_legacy_history
+from plumbnote_common.qt.widgets import EmptyState
+
+from . import theme
 from .diff_panel import format_cell
 
 
@@ -46,9 +50,10 @@ class HistoryPanelWidget(QWidget):
 
         toolbar = QHBoxLayout()
         self.btn_refresh = QPushButton("Refresh", self)
-        self.btn_compare = QPushButton("Compare Selected", self)
-        self.btn_export_json = QPushButton("Export History JSON", self)
-        self.btn_export_csv = QPushButton("Export History CSV", self)
+        self.btn_compare = QPushButton("Compare selected", self)
+        self.btn_compare.setProperty("variant", "primary")
+        self.btn_export_json = QPushButton("Export JSON", self)
+        self.btn_export_csv = QPushButton("Export CSV", self)
         toolbar.addWidget(self.btn_refresh)
         toolbar.addWidget(self.btn_compare)
         toolbar.addStretch(1)
@@ -57,13 +62,16 @@ class HistoryPanelWidget(QWidget):
         root.addLayout(toolbar)
 
         # Shown only when the current history folder is empty but an older version left snapshots elsewhere.
-        self.legacy_notice = QWidget(self)
+        self.legacy_notice = QFrame(self)
+        self.legacy_notice.setProperty("banner", True)
+        self.legacy_notice.setProperty("tone", "info")
         notice_row = QHBoxLayout(self.legacy_notice)
-        notice_row.setContentsMargins(0, 0, 0, 0)
+        notice_row.setContentsMargins(12, 8, 8, 8)
         self.legacy_label = QLabel(self.legacy_notice)
         self.legacy_label.setWordWrap(True)
         self.legacy_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        self.btn_copy_legacy = QPushButton("Copy Old History Here", self.legacy_notice)
+        self.btn_copy_legacy = QPushButton("Copy old history here", self.legacy_notice)
+        self.btn_copy_legacy.setProperty("size", "sm")
         self.btn_copy_legacy.setToolTip("Copies the old snapshots; the old folder is not changed")
         notice_row.addWidget(self.legacy_label, 1)
         notice_row.addWidget(self.btn_copy_legacy)
@@ -77,14 +85,17 @@ class HistoryPanelWidget(QWidget):
         snaps_layout.setContentsMargins(0, 0, 0, 0)
         self.snapshots_table = QTableWidget(snaps_pane)
         self.snapshots_table.setColumnCount(3)
-        self.snapshots_table.setHorizontalHeaderLabels(["ID", "Created At", "Records"])
+        self.snapshots_table.setHorizontalHeaderLabels(["ID", "Created", "Records"])
         self.snapshots_table.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.snapshots_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.snapshots_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         # Sized to content: a stretched ID column used to squeeze "Created At" to "2026-12-08T1...".
         self.snapshots_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         self.snapshots_table.horizontalHeader().setStretchLastSection(True)
-        snaps_layout.addWidget(QLabel("Snapshots", snaps_pane))
+        self.snapshots_table.verticalHeader().setVisible(False)
+        snaps_title = QLabel("Snapshots", snaps_pane)
+        snaps_title.setProperty("role", "sectionTitle")
+        snaps_layout.addWidget(snaps_title)
         snaps_layout.addWidget(self.snapshots_table)
 
         recs_pane = QWidget(self.main_splitter)
@@ -94,10 +105,19 @@ class HistoryPanelWidget(QWidget):
         self.records_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.records_table.setAlternatingRowColors(True)
         self.records_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
-        recs_layout.addWidget(QLabel("Selected Snapshot Records", recs_pane))
+        self.records_table.verticalHeader().setVisible(False)
+        recs_title = QLabel("Records in the selected snapshot", recs_pane)
+        recs_title.setProperty("role", "sectionTitle")
+        recs_layout.addWidget(recs_title)
         recs_layout.addWidget(self.records_table, 1)
 
         root.addWidget(self.main_splitter, 1)
+        self.empty_state = EmptyState(
+            "scroll-text", "No snapshots yet",
+            "Each saved scan adds one here. Run a scan on the Scanner page, or load the demo catalogue.",
+            icon_color=theme.current_tokens().text_muted, parent=self)
+        self.empty_state.hide()
+        root.addWidget(self.empty_state, 1)
 
         self.btn_refresh.clicked.connect(self.refresh_history)
         self.btn_copy_legacy.clicked.connect(self.copy_legacy_history)
@@ -105,6 +125,10 @@ class HistoryPanelWidget(QWidget):
         self.btn_export_json.clicked.connect(lambda: self._export_dialog("json"))
         self.btn_export_csv.clicked.connect(lambda: self._export_dialog("csv"))
         self.snapshots_table.itemSelectionChanged.connect(self._on_snapshot_selection)
+
+    def refresh_theme(self) -> None:
+        """Re-tint the empty-state icon for the current theme."""
+        self.empty_state.set_icon_color(theme.current_tokens().text_muted)
 
     def set_config(self, cfg: PlumbScoutConfig) -> None:
         """Update active configuration (including extraction price_fields and history_dir)."""
@@ -136,6 +160,10 @@ class HistoryPanelWidget(QWidget):
         # shows records from a snapshot that is no longer in that row.
         self._on_snapshot_selection()
         self._update_legacy_notice(bool(entries))
+        self.main_splitter.setVisible(bool(entries))
+        self.empty_state.setVisible(not entries)
+        for button in (self.btn_compare, self.btn_export_json, self.btn_export_csv):
+            button.setEnabled(bool(entries))
 
     def _update_legacy_notice(self, has_entries: bool) -> None:
         self.legacy_source = None if has_entries else find_legacy_history(self._history_dir, self.legacy_candidates)
@@ -235,11 +263,11 @@ class HistoryPanelWidget(QWidget):
     def _export_dialog(self, fmt: str) -> None:
         if fmt == "json":
             path, _ = QFileDialog.getSaveFileName(
-                self, "Export History JSON", "history.json", "JSON Files (*.json)"
+                self, "Export JSON", "history.json", "JSON Files (*.json)"
             )
         else:
             path, _ = QFileDialog.getSaveFileName(
-                self, "Export History CSV", "history.csv", "CSV Files (*.csv)"
+                self, "Export CSV", "history.csv", "CSV Files (*.csv)"
             )
         if path:
             self.export_history_to_file(path, fmt)

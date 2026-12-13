@@ -28,11 +28,11 @@ TOURS: Tuple[Tour, ...] = (
              "snapshot of it, and tells you what was added, removed or changed since the last snapshot. "
              "Alert rules flag big price rises, drops and delistings."),
         Step("Try it with sample data",
-             "File > Load Demo Fixture loads two sample supplier lists. Nothing goes over the network.",
+             "File > Load demo catalogue loads two sample supplier lists. Nothing goes over the network.",
              "plumbscout demo"),
         Step("The four screens",
              "1. Schema maps the table's columns to fields. 2. Scanner reads a list and saves a snapshot. "
-             "3. Price Diff shows what changed and the alerts. 4. History lists every snapshot. "
+             "3. Price diff shows what changed and the alerts. 4. History lists every snapshot. "
              "Each has its own tour in this guide."),
         Step("Keys worth knowing",
              "? or F1 opens this guide. Ctrl+K opens the command palette, Ctrl+R runs a scan, "
@@ -40,34 +40,34 @@ TOURS: Tuple[Tour, ...] = (
     )),
     Tour("schema", "1. Schema: map the columns", 0, (
         Step("Load a price list",
-             "Click Load HTML File for a saved supplier page or CSV, or Load Demo for sample data. "
+             "Click Open HTML file for a saved supplier page or CSV, or Load Demo for sample data. "
              "The page appears under HTML Source.",
              "plumbscout templates"),
         Step("Pick the table",
-             "Click Inspect Table to see the table PlumbScout found in Raw HTML Table Preview. "
+             "Click Inspect table to see the table PlumbScout found in Raw HTML Table Preview. "
              "Column Layouts... offers ready-made layouts for common supplier tables.",
              "plumbscout templates named_catalogue > scout.json"),
         Step("Map fields to columns",
-             "Under Schema Mapping, Add Field for each column you want (for example sku, name, price), "
+             "Under Schema Mapping, Add field for each column you want (for example sku, name, price), "
              "give it a type and its column number. Set Decimal separator if prices use commas."),
         Step("Check the result",
-             "Run Extraction Preview shows the rows as PlumbScout reads them; Validation says which rows "
+             "Run extraction preview shows the rows as PlumbScout reads them; Validation says which rows "
              "could not be read and why. Undo and Redo step through your edits."),
         Step("Save the config",
-             "Save Config JSON writes the mapping to a file the command line and scheduled scans can use.",
+             "Save config JSON writes the mapping to a file the command line and scheduled scans can use.",
              "plumbscout scan catalogue.html --config scout.json"),
     )),
     Tour("scanner", "2. Scanner: read and save a snapshot", 1, (
         Step("Choose the source",
-             "Type a saved file path or an https:// address in Source path/URL, or click Browse HTML."),
+             "Type a saved file path or an https:// address in Source path/URL, or click Browse…."),
         Step("Allow the supplier's site",
-             "Web addresses are only fetched from domains in the Allowlist: Add Domain for each supplier. "
+             "Web addresses are only fetched from domains in the Allowlist: Add domain for each supplier. "
              "Pacing Delay waits between requests so the site is not hammered."),
         Step("Preview before saving",
-             "Dry-Run Preview reads the list and shows the changes without saving anything.",
+             "Dry-run preview reads the list and shows the changes without saving anything.",
              "plumbscout diff old.html new.html --config scout.json"),
         Step("Scan and save",
-             "Scan & Save Snapshot (Ctrl+R) compares with the last snapshot and saves a new one. "
+             "Scan & save snapshot (Ctrl+R) compares with the last snapshot and saves a new one. "
              "A scan where more than half the products vanish is refused unless Accept mass removal is on.",
              "plumbscout scan catalogue.html --config scout.json"),
         Step("Scan on a schedule",
@@ -75,16 +75,16 @@ TOURS: Tuple[Tour, ...] = (
              "From the command line, watch does the same and can call a webhook.",
              "plumbscout watch https://supplier.example.com/prices --config scout.json --every 6h"),
     )),
-    Tour("diff", "3. Price Diff: what changed", 2, (
+    Tour("diff", "3. Price diff: what changed", 2, (
         Step("Read the counts",
              "Added, Changed, Removed and Total sum up the last comparison. "
              "Filter the table with Status and Search."),
         Step("Set the alert rules",
-             "With Alert Rules on, Max Rise and Max Drop are percentages and Max Removed is a number of "
+             "With Alert rules on, Max rise and Max drop are percentages and Max removed is a number of "
              "products. Alerts lists every rule that fired.",
              "plumbscout scan catalogue.html --config scout.json --max-rise 5 --fail-on-alert"),
         Step("Export a report",
-             "Export Diff JSON, CSV, Markdown or HTML saves the comparison to share or archive.",
+             "Export JSON, CSV, Markdown or HTML saves the comparison to share or archive.",
              "plumbscout diff old.html new.html --config scout.json --report changes.html --report junit.xml"),
     )),
     Tour("history", "4. History: every snapshot", 3, (
@@ -93,12 +93,12 @@ TOURS: Tuple[Tour, ...] = (
              "Refresh (F5) reloads the list.",
              "plumbscout history --config scout.json"),
         Step("Compare any two",
-             "Select two snapshots and click Compare Selected; the result opens in Price Diff."),
+             "Select two snapshots and click Compare selected; the result opens in Price diff."),
         Step("Export",
-             "Export History JSON or CSV writes every snapshot to one file.",
+             "Export JSON or CSV writes every snapshot to one file.",
              "plumbscout history --config scout.json --csv"),
         Step("Older history",
-             "If you used a version before 1.2.0, Copy Old History Here copies its snapshots next to the "
+             "If you used a version before 1.2.0, Copy old history here copies its snapshots next to the "
              "config. Nothing is moved or deleted.",
              "plumbscout import-history --config scout.json"),
     )),

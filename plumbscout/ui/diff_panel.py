@@ -32,6 +32,9 @@ from ..diff_service import (
     export_diff_json,
     export_diff_markdown,
 )
+from plumbnote_common.qt.widgets import EmptyState
+
+from . import theme
 from .theme import status_color
 
 
@@ -47,12 +50,12 @@ class DiffPanelWidget(QWidget):
 
     _HEADERS = (
         "Status",
-        "Unique Key",
-        "Changed Fields",
+        "Unique key",
+        "Changed fields",
         "Previous",
         "Current",
-        "Price Delta",
-        "% Change",
+        "Price delta",
+        "% change",
     )
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
@@ -66,7 +69,21 @@ class DiffPanelWidget(QWidget):
     def _build_ui(self) -> None:
         root = QVBoxLayout(self)
 
+        root.setSpacing(12)
+        self.empty_state = EmptyState(
+            "list-checks", "No comparison yet",
+            "Scan a catalogue twice, or pick two snapshots on the History page, to see what changed.",
+            icon_color=theme.current_tokens().text_muted, parent=self)
+        root.addWidget(self.empty_state, 1)
+        self.content = QWidget(self)
+        body = QVBoxLayout(self.content)
+        body.setContentsMargins(0, 0, 0, 0)
+        body.setSpacing(12)
+        root.addWidget(self.content, 1)
+        self.content.hide()
+
         kpi_row = QHBoxLayout()
+        kpi_row.setSpacing(24)
         self.lbl_added = QLabel("Added: 0", self)
         self.lbl_added.setObjectName("kpiAdded")
         self.lbl_changed = QLabel("Changed: 0", self)
@@ -75,14 +92,16 @@ class DiffPanelWidget(QWidget):
         self.lbl_removed.setObjectName("kpiRemoved")
         self.lbl_total = QLabel("Total: 0", self)
         self.lbl_total.setObjectName("kpiTotal")
-        for w in (self.lbl_added, self.lbl_changed, self.lbl_removed, self.lbl_total):
+        for w, tone in ((self.lbl_added, "success"), (self.lbl_changed, "warning"),
+                        (self.lbl_removed, "danger"), (self.lbl_total, "")):
+            w.setProperty("kpi", True)
+            w.setProperty("kpiTone", tone)
             kpi_row.addWidget(w)
-            kpi_row.addSpacing(20)
         kpi_row.addStretch(1)
-        root.addLayout(kpi_row)
+        body.addLayout(kpi_row)
 
         alerts_row = QHBoxLayout()
-        self.chk_alerts_enabled = QCheckBox("Alert Rules", self)
+        self.chk_alerts_enabled = QCheckBox("Alert rules", self)
         self.chk_alerts_enabled.setChecked(True)
         self.spin_max_increase_pct = QDoubleSpinBox(self)
         self.spin_max_increase_pct.setRange(0.0, 1000.0)
@@ -100,51 +119,56 @@ class DiffPanelWidget(QWidget):
 
         alerts_row.addWidget(self.chk_alerts_enabled)
         alerts_row.addSpacing(8)
-        alerts_row.addWidget(QLabel("Max Rise:", self))
+        alerts_row.addWidget(QLabel("Max rise", self))
         alerts_row.addWidget(self.spin_max_increase_pct)
-        alerts_row.addWidget(QLabel("Max Drop:", self))
+        alerts_row.addWidget(QLabel("Max drop", self))
         alerts_row.addWidget(self.spin_max_decrease_pct)
-        alerts_row.addWidget(QLabel("Max Removed:", self))
+        alerts_row.addWidget(QLabel("Max removed", self))
         alerts_row.addWidget(self.spin_max_removed)
         alerts_row.addStretch(1)
-        root.addLayout(alerts_row)
+        body.addLayout(alerts_row)
 
         self.alert_banner = QLabel("Alerts: 0 threshold violations", self)
+        self.alert_banner.setObjectName("alertBanner")
         self.alert_banner.setWordWrap(True)
-        root.addWidget(self.alert_banner)
+        body.addWidget(self.alert_banner)
 
         filter_row = QHBoxLayout()
         self.filter_combo = QComboBox(self)
         self.filter_combo.addItems(["All", "Added", "Changed", "Removed"])
         self.search_edit = QLineEdit(self)
         self.search_edit.setPlaceholderText("Search unique key or fields…")
-        filter_row.addWidget(QLabel("Status:", self))
+        filter_row.addWidget(QLabel("Status", self))
         filter_row.addWidget(self.filter_combo)
         filter_row.addSpacing(12)
-        filter_row.addWidget(QLabel("Search:", self))
+        filter_row.addWidget(QLabel("Search", self))
         filter_row.addWidget(self.search_edit, 1)
-        root.addLayout(filter_row)
+        body.addLayout(filter_row)
 
         self.table = QTableWidget(self)
         self.table.setColumnCount(len(self._HEADERS))
         self.table.setHorizontalHeaderLabels(list(self._HEADERS))
         self.table.setAlternatingRowColors(True)
         self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
-        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
-        self.table.horizontalHeader().setStretchLastSection(True)
-        root.addWidget(self.table, 1)
+        header = self.table.horizontalHeader()
+        header.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        for column in (3, 4):  # Previous and Current share the spare width instead of scrolling sideways
+            header.setSectionResizeMode(column, QHeaderView.ResizeMode.Stretch)
+        header.setStretchLastSection(False)
+        self.table.verticalHeader().setVisible(False)
+        body.addWidget(self.table, 1)
 
         export_row = QHBoxLayout()
-        self.btn_export_json = QPushButton("Export Diff JSON", self)
-        self.btn_export_csv = QPushButton("Export Diff CSV", self)
-        self.btn_export_md = QPushButton("Export Diff Markdown", self)
-        self.btn_export_html = QPushButton("Export Diff HTML", self)
+        self.btn_export_json = QPushButton("Export JSON", self)
+        self.btn_export_csv = QPushButton("Export CSV", self)
+        self.btn_export_md = QPushButton("Export Markdown", self)
+        self.btn_export_html = QPushButton("Export HTML", self)
         export_row.addWidget(self.btn_export_json)
         export_row.addWidget(self.btn_export_csv)
         export_row.addWidget(self.btn_export_md)
         export_row.addWidget(self.btn_export_html)
         export_row.addStretch(1)
-        root.addLayout(export_row)
+        body.addLayout(export_row)
 
         self.filter_combo.currentTextChanged.connect(self.apply_filters)
         self.search_edit.textChanged.connect(self.apply_filters)
@@ -160,6 +184,8 @@ class DiffPanelWidget(QWidget):
     def set_diff_result(self, diff_result: Dict[str, Any]) -> None:
         """Load diff data and refresh KPIs and the table."""
         self._diff_result = diff_result or {}
+        self.empty_state.setVisible(not self._diff_result)
+        self.content.setVisible(bool(self._diff_result))
         counts = self._diff_result.get("counts", {})
         self.lbl_added.setText(f"Added: {counts.get('added', 0)}")
         self.lbl_changed.setText(f"Changed: {counts.get('changed', 0)}")
@@ -212,23 +238,33 @@ class DiffPanelWidget(QWidget):
         self._alerts = evaluate_diff_alerts(self._diff_result, rules)
         if not rules.enabled:
             self.alert_banner.setText("Alerts: disabled")
-            self.alert_banner.setStyleSheet("")
+            self._set_banner_tone("")
             self.alert_banner.setToolTip("")
             return []
         if not self._alerts:
             self.alert_banner.setText("Alerts: 0 threshold violations")
-            self.alert_banner.setStyleSheet(f"color: {status_color('added')}; font-weight: bold;")
+            self._set_banner_tone("success")
             self.alert_banner.setToolTip("")
             return []
 
         has_critical = any(v.severity == "critical" for v in self._alerts)
-        color = status_color("removed" if has_critical else "changed")
+        self._set_banner_tone("danger" if has_critical else "warning")
         preview = "; ".join(v.message for v in self._alerts[:2])
         extra = f" (+{len(self._alerts) - 2} more)" if len(self._alerts) > 2 else ""
         self.alert_banner.setText(f"Alerts: {len(self._alerts)} violation(s) — {preview}{extra}")
-        self.alert_banner.setStyleSheet(f"color: {color}; font-weight: bold;")
         self.alert_banner.setToolTip("\n".join(f"[{v.severity.upper()}] {v.message}" for v in self._alerts))
         return list(self._alerts)
+
+    def _set_banner_tone(self, tone: str) -> None:
+        self.alert_banner.setProperty("tone", tone)
+        self.alert_banner.style().unpolish(self.alert_banner)
+        self.alert_banner.style().polish(self.alert_banner)
+
+    def refresh_theme(self) -> None:
+        """Re-tint the empty state and the status column for the current theme."""
+        self.empty_state.set_icon_color(theme.current_tokens().text_muted)
+        if self._all_rows:
+            self.apply_filters()
 
     def apply_filters(self) -> None:
         """Apply status filter and search text to visible table rows."""
@@ -268,7 +304,7 @@ class DiffPanelWidget(QWidget):
             color = self._status_color(str(values[0]))
             for c_idx, text in enumerate(values):
                 item = QTableWidgetItem(str(text))
-                if color is not None:
+                if color is not None and c_idx == 0:  # status as coloured text, not a coloured row
                     item.setForeground(color)
                 self.table.setItem(r_idx, c_idx, item)
 
@@ -288,10 +324,10 @@ class DiffPanelWidget(QWidget):
 
     def _export_dialog(self, fmt: str) -> None:
         dialog_map = {
-            "json": ("Export Diff JSON", "diff.json", "JSON Files (*.json)"),
-            "csv": ("Export Diff CSV", "diff.csv", "CSV Files (*.csv)"),
-            "md": ("Export Diff Markdown", "diff_report.md", "Markdown Files (*.md)"),
-            "html": ("Export Diff HTML", "diff_report.html", "HTML Files (*.html)"),
+            "json": ("Export JSON", "diff.json", "JSON Files (*.json)"),
+            "csv": ("Export CSV", "diff.csv", "CSV Files (*.csv)"),
+            "md": ("Export Markdown", "diff_report.md", "Markdown Files (*.md)"),
+            "html": ("Export HTML", "diff_report.html", "HTML Files (*.html)"),
         }
         title, default_name, filt = dialog_map.get(fmt, dialog_map["csv"])
         path, _ = QFileDialog.getSaveFileName(self, title, default_name, filt)

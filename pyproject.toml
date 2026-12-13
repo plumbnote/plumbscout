@@ -47,6 +47,7 @@ classifiers = [
 # (a full PySide6 install also satisfies this).
 dependencies = [
     "PySide6-Essentials>=6.5.0",
+    "plumbnote-common>=0.2.0",  # Plumbnote design system: tokens, Qt theme, bundled fonts, icons
 ]
 
 [project.urls]
