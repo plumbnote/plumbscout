@@ -85,7 +85,7 @@ PlumbScout installed.</p>
 <p><strong><code>qt.qpa.plugin: Could not load the Qt platform plugin</code></strong> on Linux: install the Qt runtime
 libraries (<code>sudo apt-get install libegl1 libgl1 libxkbcommon0 libdbus-1-3 libfontconfig1 libxcb-cursor0</code>). On a server without a
 display, set <code>QT_QPA_PLATFORM=offscreen</code> (tests do this).</p>
-<p><strong>Turn off the update check.</strong> Help &gt; Check for Updates at Startup, or set
+<p><strong>Turn off the update check.</strong> Help &gt; Check for updates at startup, or set
 <code>PLUMBSCOUT_NO_UPDATE_CHECK=1</code>. See <a href="PRIVACY.html">Privacy</a>.</p>
 <h2 id="faq">FAQ</h2>
 <p><strong>Does it work with JavaScript-rendered pages?</strong> PlumbScout reads the HTML the server returns.
@@ -105,6 +105,6 @@ so. If the page has several tables that all look like price lists, set <code>tab
 or wherever <code>history_dir</code> and <code>cache_dir</code> point. The desktop app, when no config is loaded, keeps
 them in your user data folder (on Windows <code>%APPDATA%\Plumbnote\PlumbScout</code>); before 1.2.0 it
 used the folder it was started from (usually your home folder). If it finds an old
-<code>.history/</code> there, the History tab shows a "Copy Old History Here" button; nothing is copied
+<code>.history/</code> there, the History tab shows a "Copy old history here" button; nothing is copied
 until you click it. UI preferences are stored with Qt <code>QSettings</code>.</p>
 <p>Still stuck? See <a href="https://github.com/plumbnote/plumbscout/blob/main/SUPPORT.md">SUPPORT.md</a>.</p></main><footer>PlumbScout is MIT-licensed open source by <a href="https://plumbnote.com">Plumbnote</a>. <a href="PRIVACY.html">Privacy</a> · <a href="https://github.com/plumbnote/plumbscout/issues">Issues</a></footer></body></html>

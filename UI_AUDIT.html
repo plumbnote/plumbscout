@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PlumbScout desktop UI audit and redesign - PlumbScout</title><style>
+body{margin:0;font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#1f242b;background:#fbfaf6}
+header{background:#1f242b;padding:12px 24px}header a{color:#f3efd9;margin-right:18px;text-decoration:none;font-size:14px}
+header a.brand{color:#dbcf77;font-weight:700;font-size:16px}main{max-width:860px;margin:0 auto;padding:24px}
+a{color:#7a5d00}pre{background:#1f242b;color:#f3efd9;padding:14px;border-radius:6px;overflow-x:auto}
+code{font-family:Consolas,"SF Mono",monospace;font-size:14px}p code,li code,td code{background:#efe9cf;padding:1px 4px;border-radius:3px}
+table{border-collapse:collapse;margin:16px 0}th,td{border:1px solid #ddd6b8;padding:6px 10px;text-align:left;vertical-align:top}
+th{background:#f1ecd6}img{max-width:100%}blockquote{border-left:4px solid #dbcf77;margin:0;padding:4px 16px;background:#f6f2e0}
+footer{max-width:860px;margin:0 auto;padding:24px;color:#6b6b6b;font-size:14px}
+</style></head><body><header><a class="brand" href="index.html">PlumbScout</a><a href="index.html">Home</a><a href="QUICKSTART.html">Quickstart</a><a href="CONNECT_YOUR_AGENT.html">Connect your agent</a><a href="DESKTOP_APP.html">Desktop app</a><a href="GITHUB_ACTION.html">GitHub Action</a><a href="TROUBLESHOOTING.html">Troubleshooting</a><a href="BENCHMARK.html">Benchmark</a><a href="blog/index.html">Blog</a><a href="https://github.com/plumbnote/plumbscout">GitHub</a></header><main><h1 id="plumbscout-desktop-ui-audit-and-redesign">PlumbScout desktop UI audit and redesign</h1>
+<p>PlumbScout moves to the shared Plumbnote design system (<code>plumbnote-common</code> 0.2.0, the same
+package PlumbCenter uses). This page lists what the 1.2 window got wrong, what changed, and
+where to see it. Every screenshot is in <code>docs/design/before</code> and <code>docs/design/after</code>. They are
+made by <code>scripts/capture_design_screenshots.py</code> from the built-in demo catalogue, for every page
+in both themes, at 1280x800 and at the minimum window size (960x640), plus the empty, error,
+guide and command palette screens.</p>
+<pre><code class="language-sh">python scripts/capture_design_screenshots.py docs/design/after
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Before (1.2)</th>
+<th>After</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><img alt="" src="design/before/diff-dark-1280x800.png" /></td>
+<td><img alt="" src="design/after/diff-dark-1280x800.png" /></td>
+</tr>
+<tr>
+<td><img alt="" src="design/before/scanner-light-1280x800.png" /></td>
+<td><img alt="" src="design/after/scanner-light-1280x800.png" /></td>
+</tr>
+<tr>
+<td><img alt="" src="design/before/empty-history-dark-1280x800.png" /></td>
+<td><img alt="" src="design/after/empty-history-dark-1280x800.png" /></td>
+</tr>
+<tr>
+<td><img alt="" src="design/before/error-scanner-dark-1280x800.png" /></td>
+<td><img alt="" src="design/after/error-scanner-dark-1280x800.png" /></td>
+</tr>
+<tr>
+<td><img alt="" src="design/before/guide-light.png" /></td>
+<td><img alt="" src="design/after/guide-light.png" /></td>
+</tr>
+</tbody>
+</table>
+<h2 id="what-was-wrong">What was wrong</h2>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Area</th>
+<th>Finding</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>Chrome</td>
+<td>A menu bar, a text toolbar and a tab bar stacked up 120 px before any content, and the toolbar repeated menu items with no clear primary action.</td>
+</tr>
+<tr>
+<td>2</td>
+<td>Type</td>
+<td>System font at one size for everything; section names were plain labels, table headers bold gold. Title Case on every button ("Export Diff Markdown").</td>
+</tr>
+<tr>
+<td>3</td>
+<td>Accent</td>
+<td>Gold used as decoration: table headers, row numbers, checkbox fills, the selected tab. PlumbScout's tile in PlumbCenter's catalogue is pink, so the app and its tile did not match.</td>
+</tr>
+<tr>
+<td>4</td>
+<td>Status colour</td>
+<td>Whole diff rows painted orange, green or red, so long tables read as a wall of colour. The alert line was bold coloured text set by an inline stylesheet.</td>
+</tr>
+<tr>
+<td>5</td>
+<td>Empty states</td>
+<td>An empty Price Diff page showed zero counts over a blank table; an empty History showed two blank grids. Nothing said what to do next.</td>
+</tr>
+<tr>
+<td>6</td>
+<td>Errors</td>
+<td>A failed scan only wrote to the activity log and the status bar. No way to retry from where the error was.</td>
+</tr>
+<tr>
+<td>7</td>
+<td>Loading</td>
+<td>A running scan only disabled two buttons.</td>
+</tr>
+<tr>
+<td>8</td>
+<td>Layout</td>
+<td>Scanner settings were six loose rows of label + field with uneven label widths.</td>
+</tr>
+<tr>
+<td>9</td>
+<td>Guide</td>
+<td>The <code>?</code> guide was a plain list and text: the selected tour did not follow when a tour was started from code, Next was not the primary action, and the command line was run-on text.</td>
+</tr>
+<tr>
+<td>10</td>
+<td>Brand</td>
+<td>No mark anywhere in the window.</td>
+</tr>
+<tr>
+<td>11</td>
+<td>Code</td>
+<td>Seven inline <code>setStyleSheet</code> calls; 366 lines of PlumbScout-only QSS duplicated colours the other Plumb apps define differently.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="what-changed">What changed</h2>
+<ul>
+<li><strong>Shared theme.</strong> <code>plumbscout/ui/theme.py</code> is now a thin layer over
+  <code>plumbnote_common.design.palette</code> and the shared stylesheet, like PlumbCenter's. It adds only
+  what PlumbScout needs: menu bar, status bar, diff counts, the alert line and the guide list.
+  Its public names (<code>apply_theme</code>, <code>resolve_theme_mode</code>, <code>status_color</code>) are unchanged.</li>
+<li><strong>Fonts.</strong> The bundled Inter and JetBrains Mono load before the first widget. The stylesheet
+  names one family; a test fails if any <code>font-family</code> lists more than one.</li>
+<li><strong>Navigation.</strong> A 208 px sidebar (brand mark, the four pages with Lucide icons, then Guide,
+  Commands and the theme switch) replaces the toolbar and the tab bar. Each page has a header
+  with its title, one line on what it is for, <em>Open catalogue</em> and the primary <em>Run scan</em>.
+  <code>window.tabs</code> is still the page stack, so every caller and test that switches pages works as before.</li>
+<li><strong>Accent.</strong> Pink, from the catalogue tile: <code>#f9a8d4</code> on dark, <code>#be185d</code> on light. The tile's
+  own <code>#db2777</code> is 4.3:1 on the light window colour, under WCAG AA, so light uses the next
+  shade down. The accent now marks only the primary button, the current page, focus and
+  checked boxes. <strong>The founder can change it</strong>: <code>ACCENTS</code> in <code>plumbscout/ui/theme.py</code>; set it
+  to <code>None</code> per theme to fall back to the 1.x gold from <code>plumbnote_common.design.APP_ACCENTS</code>.</li>
+<li><strong>Status.</strong> Only the Status column is coloured, with the shared success, warning and danger
+  colours (AA on both themes). The alert line is a soft tint (success, warning or danger) set
+  by a property, not an inline stylesheet. Counts use the subhead size.</li>
+<li><strong>Empty states.</strong> Price diff ("No comparison yet") and History ("No snapshots yet") show the
+  shared <code>EmptyState</code> until there is data; History's Compare and Export buttons stay disabled
+  until there is something to compare or export.</li>
+<li><strong>Errors and loading.</strong> A failed scan shows a danger <code>Banner</code> with <em>Retry</em> at the top of the
+  Scanner page. It stays until the next scan starts. A <code>Spinner</code> runs next to the scan buttons while
+  a scan is in flight.</li>
+<li><strong>Layout.</strong> Scanner settings sit in two cards (Source, Options) with aligned form labels;
+  Clear cache is a quiet destructive button at the far right. Section names use the shared
+  section title style; tables drop the row-number column.</li>
+<li><strong>Buttons and copy.</strong> One primary button per page (<em>Run extraction preview</em>, <em>Scan &amp; save
+  snapshot</em>, <em>Compare selected</em>, <em>Apply template</em>); sentence case for every menu item, button
+  and table header. The guide, README and <code>docs/</code> use the new names.</li>
+<li><strong>Guide.</strong> Tours on a sidebar-style list, the step title in the page-title size, the CLI
+  equivalent in a code panel (hidden when a step has none), Back as a quiet button, Next as
+  the primary one. Starting a tour from code now selects it in the list.</li>
+<li><strong>Themes.</strong> Dark, light and System. System follows the OS while the app runs.</li>
+<li><strong>Brand mark.</strong> The pink "Sc" tile from PlumbCenter's catalogue, drawn at 28 px.</li>
+</ul>
+<h2 id="not-changed">Not changed</h2>
+<ul>
+<li>The menu bar stays: it is where desktop users look for Open, Save and Quit, and it carries
+  the keyboard shortcuts.</li>
+<li>The Schema page keeps its splitter layout. At the minimum window size its HTML source box
+  is short. Drag the splitter, or use a larger window.</li>
+<li>Diff exports (HTML, Markdown) keep their own report styling; they are documents, not UI.</li>
+</ul></main><footer>PlumbScout is MIT-licensed open source by <a href="https://plumbnote.com">Plumbnote</a>. <a href="PRIVACY.html">Privacy</a> · <a href="https://github.com/plumbnote/plumbscout/issues">Issues</a></footer></body></html>

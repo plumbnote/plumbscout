@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PlumbScout startup performance audit - PlumbScout</title><style>
+body{margin:0;font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#1f242b;background:#fbfaf6}
+header{background:#1f242b;padding:12px 24px}header a{color:#f3efd9;margin-right:18px;text-decoration:none;font-size:14px}
+header a.brand{color:#dbcf77;font-weight:700;font-size:16px}main{max-width:860px;margin:0 auto;padding:24px}
+a{color:#7a5d00}pre{background:#1f242b;color:#f3efd9;padding:14px;border-radius:6px;overflow-x:auto}
+code{font-family:Consolas,"SF Mono",monospace;font-size:14px}p code,li code,td code{background:#efe9cf;padding:1px 4px;border-radius:3px}
+table{border-collapse:collapse;margin:16px 0}th,td{border:1px solid #ddd6b8;padding:6px 10px;text-align:left;vertical-align:top}
+th{background:#f1ecd6}img{max-width:100%}blockquote{border-left:4px solid #dbcf77;margin:0;padding:4px 16px;background:#f6f2e0}
+footer{max-width:860px;margin:0 auto;padding:24px;color:#6b6b6b;font-size:14px}
+</style></head><body><header><a class="brand" href="index.html">PlumbScout</a><a href="index.html">Home</a><a href="QUICKSTART.html">Quickstart</a><a href="CONNECT_YOUR_AGENT.html">Connect your agent</a><a href="DESKTOP_APP.html">Desktop app</a><a href="GITHUB_ACTION.html">GitHub Action</a><a href="TROUBLESHOOTING.html">Troubleshooting</a><a href="BENCHMARK.html">Benchmark</a><a href="blog/index.html">Blog</a><a href="https://github.com/plumbnote/plumbscout">GitHub</a></header><main><h1 id="plumbscout-startup-performance-audit">PlumbScout startup performance audit</h1>
+<p>Measured on 2026-12-13 on one Windows 11 Pro machine (build 26300): Intel i7-13700H (20 logical
+CPUs), Python 3.11.8, PySide6 6.12.0, 306 installed font families. The real Windows platform
+plugin was used, not offscreen. <em>Before</em> is the parity branch at 0949063, the UI as it ships
+in 1.2 plus the <code>?</code> guide. <em>After</em> is <code>design/plumbnote-design-system</code> with <code>plumbnote-common</code>
+0.2.0. Raw runs: <a href="design/startup-2026-12-13.json"><code>design/startup-2026-12-13.json</code></a>.</p>
+<h2 id="how-it-was-measured">How it was measured</h2>
+<p><code>scripts/measure_startup.py</code> starts a fresh <code>python</code> process per launch. The process imports
+<code>plumbscout.gui</code> from the given checkout, runs <code>main(["--smoke-test"])</code> and records when the main
+window has painted its first frame (<code>show()</code> and then <code>processEvents()</code>). Settings go to a
+temporary INI per build and a temporary <code>PLUMBNOTE_HOME</code>, and the update check is off. Nothing
+touches the user's real settings or history.</p>
+<pre><code class="language-sh">python scripts/measure_startup.py &lt;before checkout&gt; 8 &lt;after checkout&gt; --raw runs.json
+</code></pre>
+<p>Launches come in blocks: 8 of one build in a row, then 8 of the other, twice over. That gives
+14 warm launches per build. The first launch of each block is reported apart (see the caveat).</p>
+<h2 id="results">Results</h2>
+<table>
+<thead>
+<tr>
+<th></th>
+<th style="text-align: right;">Before</th>
+<th style="text-align: right;">After</th>
+<th style="text-align: right;">Change</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>First painted frame, warm median</strong></td>
+<td style="text-align: right;">2658 ms</td>
+<td style="text-align: right;">1752 ms</td>
+<td style="text-align: right;"><strong>−0.91 s (−34%)</strong></td>
+</tr>
+<tr>
+<td>warm minimum</td>
+<td style="text-align: right;">2520 ms</td>
+<td style="text-align: right;">1656 ms</td>
+<td style="text-align: right;"></td>
+</tr>
+<tr>
+<td>of which: interpreter</td>
+<td style="text-align: right;">260 ms</td>
+<td style="text-align: right;">273 ms</td>
+<td style="text-align: right;"></td>
+</tr>
+<tr>
+<td>of which: imports</td>
+<td style="text-align: right;">727 ms</td>
+<td style="text-align: right;">818 ms</td>
+<td style="text-align: right;">+91 ms (<code>plumbnote_common</code>)</td>
+</tr>
+<tr>
+<td>of which: application and window</td>
+<td style="text-align: right;">1372 ms</td>
+<td style="text-align: right;">354 ms</td>
+<td style="text-align: right;"><strong>−1.02 s</strong></td>
+</tr>
+</tbody>
+</table>
+<p>A second, separate check timed the same steps from inside the process, in three blocks of six
+launches per build. Warm medians were 2408 ms before and 1400 ms after, the same picture.</p>
+<p><strong>Caveat: the first launch after switching builds.</strong> The first launch of each block, right
+after the other build ran, went the other way: before 1893 and 1943 ms, after 2458 and 2500 ms.
+PlumbCenter's audit saw the same effect between its two builds, and its cause was not found
+there either. Both rounds agree. A user does not switch between two builds; the warm launches
+are what someone who reopens the app gets.</p>
+<h2 id="where-the-time-went-before">Where the time went (before)</h2>
+<p>Timed per step inside the process:</p>
+<table>
+<thead>
+<tr>
+<th>Cost</th>
+<th style="text-align: right;">Before</th>
+<th style="text-align: right;">After</th>
+<th>Cause</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>First text measurement</td>
+<td style="text-align: right;">0.5–0.9 s</td>
+<td style="text-align: right;">0.25–0.37 s</td>
+<td>Qt resolves the system UI font (Segoe UI) against every installed font the first time a widget measures text. It landed in the Schema page's constructor. After, the bundled Inter is registered before any widget exists and the stylesheet names only that family. The first measurement (now the sidebar's brand mark) is much cheaper.</td>
+</tr>
+<tr>
+<td>Theme applied twice</td>
+<td style="text-align: right;">110–145 ms</td>
+<td style="text-align: right;">3 ms</td>
+<td><code>create_application</code> styled the app, then the settings watcher applied the same theme again after every widget existed, so every widget was polished twice. <code>apply_theme</code> now does nothing when the theme is already applied.</td>
+</tr>
+<tr>
+<td>Bundled fonts</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">~190 ms</td>
+<td><code>load_fonts()</code> registers four TTF files. It costs less than the font lookup it removes.</td>
+</tr>
+<tr>
+<td>Icons</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">~25 ms</td>
+<td>Twelve Lucide SVGs rendered at startup; QtSvg is imported on the first one.</td>
+</tr>
+<tr>
+<td><code>plumbnote_common</code> import</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">~90 ms</td>
+<td>Tokens, stylesheet and the Qt helpers.</td>
+</tr>
+</tbody>
+</table>
+<h2 id="what-changed-for-speed">What changed for speed</h2>
+<ol>
+<li><strong>Bundled fonts, one family.</strong> The shared stylesheet names <code>"Inter"</code> only.
+   <code>tests/test_design.py</code> fails if any <code>font-family</code> in PlumbScout's stylesheet lists more
+   than one family, because a fallback list brings the full font scan back (~0.8 s).</li>
+<li><strong>Theme once.</strong> The palette and stylesheet are applied before the window is built. A
+   repeat of the same theme is a no-op.</li>
+</ol>
+<h2 id="not-measured">Not measured</h2>
+<ul>
+<li><strong>The packaged exe.</strong> <code>build.ps1</code> was updated (<code>--collect-data plumbnote_common</code>, QtSvg)
+  and the CI <code>windows-exe</code> job builds and smoke-tests it, but its start time was not timed
+  for this audit.</li>
+<li><strong>Other machines.</strong> One Windows laptop only. The font lookup cost grows with the number of
+  installed fonts, so a machine with fewer fonts gains less.</li>
+</ul></main><footer>PlumbScout is MIT-licensed open source by <a href="https://plumbnote.com">Plumbnote</a>. <a href="PRIVACY.html">Privacy</a> · <a href="https://github.com/plumbnote/plumbscout/issues">Issues</a></footer></body></html>
