@@ -8,7 +8,12 @@
 #
 # Each run scans the price list, commits the new snapshot to .history/, and
 # writes a Markdown change report to the job summary. When an alert rule fires,
-# the job fails, so GitHub emails you.
+# or the scan itself fails, the job fails, so GitHub emails you.
+#
+# Exit codes: 1 means an alert fired; 2 means the scan itself failed (bad config,
+# site unreachable, page layout changed) and nothing was saved. PlumbScout 1.2.0
+# and later use 2 for every such failure; bump the version pin below once 1.2.0
+# is released.
 name: Supplier price watch
 
 on:
@@ -38,8 +43,11 @@ jobs:
 
       - name: Scan supplier price list
         id: scan
-        continue-on-error: true
-        run: plumbscout scan "$SUPPLIER_URL" --config scout.json --refresh --report report.md --fail-on-alert
+        run: |
+          set +e
+          # --refresh is needed on 1.1.0; from 1.2.0 scans are always live and it is ignored.
+          plumbscout scan "$SUPPLIER_URL" --config scout.json --refresh --report report.md --fail-on-alert
+          echo "code=$?" >> "$GITHUB_OUTPUT"
 
       - name: Publish change report
         if: always()
@@ -55,13 +63,20 @@ jobs:
           git diff --cached --quiet || git commit -m "chore: price snapshot $(date -u +%F)"
           git push
 
-      - name: Notify Slack on alert
-        if: steps.scan.outcome == 'failure' && env.SLACK_WEBHOOK_URL != ''
+      - name: Notify Slack
+        if: steps.scan.outputs.code != '0' && env.SLACK_WEBHOOK_URL != ''
+        env:
+          CODE: ${{ steps.scan.outputs.code }}
         run: |
+          if [ "$CODE" = "1" ]; then what="price alert"; else what="scan FAILED (exit $CODE), nothing saved"; fi
           curl -fsS -X POST -H 'Content-Type: application/json' \
-            --data "{\"text\":\"PlumbScout: price alert on $SUPPLIER_URL - see ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}\"}" \
+            --data "{\"text\":\"PlumbScout: $what on $SUPPLIER_URL - see ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}\"}" \
             "$SLACK_WEBHOOK_URL"
 
-      - name: Fail the run when an alert fired
-        if: steps.scan.outcome == 'failure'
-        run: exit 1
+      - name: Fail the run on an alert or a failed scan
+        if: steps.scan.outputs.code != '0'
+        env:
+          CODE: ${{ steps.scan.outputs.code }}
+        run: |
+          if [ "$CODE" = "1" ]; then echo "::error::A price alert fired"; else echo "::error::The scan failed (exit $CODE)"; fi
+          exit 1

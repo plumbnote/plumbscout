@@ -188,7 +188,9 @@ def test_failing_watch_notifies_on_first_failure_and_on_recovery(tmp_path):
     assert [p["status"] for p in posts] == ["failed", "recovered"], "one message per transition, not per interval"
     assert "No table rows" in posts[0]["error"] and "FAILED" in posts[0]["text"]
     assert [r.notified for r in runs] == [False, True, False, False, False]
-    assert len(SnapshotHistory(cfg.snapshot).list_snapshots()) == 2
+    # Failed runs store nothing; the recovered page is identical, so it is not stored twice.
+    assert len(SnapshotHistory(cfg.snapshot).list_snapshots()) == 1
+    assert runs[-1].snapshot_id == runs[0].snapshot_id
 
 
 # ---------------------------------------------------------------------------

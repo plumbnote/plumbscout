@@ -6,8 +6,9 @@ on:
       - "v*"
   workflow_dispatch:
 
+# Read-only by default; only the publish job, which runs no project or build code, can write.
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build-python:
@@ -20,8 +21,9 @@ jobs:
       - name: Check tag matches package version
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
-          PKG=$(python -c "import re,pathlib;print(re.search(r'^version = \"(.+)\"', pathlib.Path('pyproject.toml').read_text(), re.M).group(1))")
-          test "v$PKG" = "${GITHUB_REF_NAME}" || { echo "tag ${GITHUB_REF_NAME} != pyproject version $PKG"; exit 1; }
+          # pyproject reads the version from plumbscout/__init__.py, so that is the one source.
+          PKG=$(python -c "import re,pathlib;print(re.search(r'^__version__ = \"(.+)\"', pathlib.Path('plumbscout/__init__.py').read_text(), re.M).group(1))")
+          test "v$PKG" = "${GITHUB_REF_NAME}" || { echo "tag ${GITHUB_REF_NAME} != package version $PKG"; exit 1; }
       - name: Build wheel and sdist
         run: |
           python -m pip install --upgrade pip build
@@ -46,7 +48,6 @@ jobs:
         shell: pwsh
         run: |
           python -m pip install --upgrade pip
-          pip install pyinstaller
           pip install -e ".[dev]"
 
       - name: Run offscreen test suite
@@ -58,28 +59,39 @@ jobs:
       - name: Build standalone Windows executable
         shell: pwsh
         run: |
-          .\build.ps1 -Clean -OneFile
+          # build.ps1 installs its pinned PyInstaller into this interpreter.
+          .\build.ps1 -Clean -OneFile -Python (Get-Command python).Source
           python scripts/smoke_test_exe.py dist\PlumbScout.exe
+          $version = python -c "import plumbscout; print(plumbscout.__version__)"
+          Rename-Item dist\PlumbScout.exe "PlumbScout-v$version-windows-x64.exe"
 
       - name: Upload Windows executable artifact
         uses: actions/upload-artifact@v7
         with:
           name: PlumbScout-windows-x64
-          path: dist/PlumbScout.exe
+          path: dist/PlumbScout-v*-windows-x64.exe
           if-no-files-found: error
 
   publish:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [build-python, build-windows]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/download-artifact@v8
         with:
           path: artifacts
+      - name: Write SHA256SUMS.txt
+        run: |
+          cd artifacts
+          mkdir release
+          cp PlumbScout-windows-x64/*.exe python-dist/* release/
+          (cd release && sha256sum * > ../SHA256SUMS.txt)
+          mv SHA256SUMS.txt release/
+          cat release/SHA256SUMS.txt
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v3
         with:
           generate_release_notes: true
-          files: |
-            artifacts/PlumbScout-windows-x64/PlumbScout.exe
-            artifacts/python-dist/*
+          files: artifacts/release/*

@@ -24,3 +24,24 @@ def _offline_dns(monkeypatch):
         return _real_getaddrinfo(host, port, *args, **kwargs)
 
     monkeypatch.setattr("plumbscout.retrieval.socket.getaddrinfo", fake)
+
+
+@pytest.fixture(autouse=True)
+def _close_leaked_windows():
+    """Close and delete any top-level Qt widgets a test leaves behind, so timers and watchers stop."""
+    yield
+    import sys
+
+    if "PySide6.QtWidgets" not in sys.modules:
+        return
+    from PySide6.QtCore import QCoreApplication, QEvent
+    from PySide6.QtWidgets import QApplication
+
+    app = QApplication.instance()
+    if app is None:
+        return
+    for widget in app.topLevelWidgets():
+        widget.close()
+        widget.deleteLater()
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    app.processEvents()

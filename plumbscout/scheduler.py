@@ -97,6 +97,21 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 _webhook_opener = urllib.request.build_opener(_NoRedirect)
 
 
+def _chat_safe(text: str) -> str:
+    """Neutralise scraped text before it reaches Slack or Discord.
+
+    ``&``, ``<`` and ``>`` are Slack's control characters (``<!channel>``, ``<@U123>``), and an
+    ``@`` followed by a word pings people on Discord, so a product called ``@everyone`` must
+    not notify a whole channel. A zero-width space after ``@`` keeps the text readable.
+    """
+    text = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    return text.replace("@", "@\u200b")
+
+
+#: Discord: never resolve mentions in a PlumbScout message, whatever the text says.
+_NO_MENTIONS = {"parse": []}
+
+
 def build_webhook_payload(
     source: str,
     diff_result: Dict[str, Any],
@@ -118,9 +133,11 @@ def build_webhook_payload(
         summary += f" · {len(alerts)} alert(s): " + "; ".join(a.message for a in alerts[:3])
         if len(alerts) > 3:
             summary += f" (+{len(alerts) - 3} more)"
+    summary = _chat_safe(summary)
     return {
         "text": summary,
         "content": summary[:2000],
+        "allowed_mentions": _NO_MENTIONS,
         "source": source,
         "snapshot_id": snapshot_id,
         "counts": counts,
@@ -249,9 +266,11 @@ def build_status_payload(source: str, status: str, error: Optional[str] = None) 
         )
     else:
         summary = f"PlumbScout: scan of {source} is working again."
+    summary = _chat_safe(summary)
     return {
         "text": summary,
         "content": summary[:2000],
+        "allowed_mentions": _NO_MENTIONS,
         "source": source,
         "status": status,
         "error": error,
@@ -273,8 +292,9 @@ def run_watch(
 ) -> List[WatchRun]:
     """Scan ``source`` every ``interval`` seconds until ``max_runs`` is reached.
 
-    ``max_runs=None`` runs until interrupted (Ctrl+C). ``sleep`` is injectable
-    for tests.
+    ``max_runs=None`` runs until interrupted (Ctrl+C) and returns only the last
+    run, so a long watch does not keep every diff in memory. ``sleep`` is
+    injectable for tests.
     """
     if max_runs is not None and max_runs < 1:
         raise ValueError("max_runs must be >= 1")
@@ -295,7 +315,10 @@ def run_watch(
             elif not outcome.ok:
                 outcome.notified = True
         was_ok = outcome.ok
-        runs.append(outcome)
+        if max_runs is None:
+            runs[:] = [outcome]
+        else:
+            runs.append(outcome)
         if on_run is not None:
             on_run(outcome)
         if stop_on_alert and outcome.alerts:

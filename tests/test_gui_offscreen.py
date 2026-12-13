@@ -143,8 +143,9 @@ def test_end_to_end_scan_diff_filter_and_export(window: PlumbScoutMainWindow, tm
     window.history_panel.export_history_to_file(str(hist_csv_path), "csv")
     assert hist_json_path.exists()
     assert hist_csv_path.exists()
-    hist_records = json.loads(hist_json_path.read_text(encoding="utf-8"))
-    assert len(hist_records) >= 4
+    hist_snapshots = json.loads(hist_json_path.read_text(encoding="utf-8"))
+    assert len(hist_snapshots) == 2  # one entry per snapshot, each keeping its id
+    assert sum(len(s["records"]) for s in hist_snapshots) >= 4
     assert "P-14" in hist_csv_path.read_text(encoding="utf-8")
 
 
@@ -210,7 +211,8 @@ def test_b3_editing_schema_preserves_scanner_settings_and_saves_merged(window: P
     data = json.loads(saved_cfg.read_text(encoding="utf-8"))
     assert data["allowlist"] == ["supplier.example.org"]
     assert data["pacing_delay"] == 5.0
-    assert data["history_dir"] == custom_history
+    # Saved relative to the config file's folder so the config stays portable.
+    assert (saved_cfg.parent / data["history_dir"]).resolve() == Path(custom_history).resolve()
 
 
 def test_b4_history_compare_uses_configured_non_default_price_field(qapp, tmp_path: Path):
@@ -307,10 +309,11 @@ def test_b6_scan_runs_on_background_thread_and_toggles_buttons(window: PlumbScou
 
 def test_small_non_utf8_html_handled_cleanly(window: PlumbScoutMainWindow, tmp_path: Path):
     bad_file = tmp_path / "latin1.html"
-    bad_file.write_bytes(b"\xff\xfe<table><tr><td>\x80</td></tr></table>")
+    bad_file.write_bytes(b"<table><tr><td>\x80</td></tr></table>")
     ok = window.schema_mapper.load_html_file(str(bad_file))
-    assert ok is False
-    assert "failed to load" in window.schema_mapper.validation_label.text().lower()
+    assert ok is True  # Windows-1252 saved pages are decoded, with a visible warning
+    assert "windows-1252" in window.schema_mapper.validation_label.text().lower()
+    assert "€" in window.schema_mapper.html_editor.toPlainText()
 
 
 def test_r1_schema_tab_load_config_applies_full_retrieval_and_snapshot_settings(
@@ -430,3 +433,80 @@ def test_gui_keeps_retrieval_limits_from_a_loaded_config(window: PlumbScoutMainW
     window.load_config_file(path)
     assert window._build_merged_config().retrieval.limits()["allow_private_hosts"] is True
     assert window._build_merged_config().retrieval.timeout == 7
+
+
+def test_loaded_config_alert_thresholds_reach_the_diff_panel(window: PlumbScoutMainWindow, tmp_path: Path):
+    path = tmp_path / "alerts.json"
+    path.write_text(json.dumps({"alerts": {"max_price_increase_pct": 5, "max_price_decrease_pct": 10,
+                                           "max_removed_count": 2}}), encoding="utf-8")
+    from plumbscout.alerts import AlertRules
+
+    window.diff_panel.set_alert_rules(AlertRules())  # 10 / 20 / 1, whatever QSettings held
+    window.load_config_file(path)
+    rules = window.diff_panel.get_alert_rules()
+    assert (rules.max_price_increase_pct, rules.max_price_decrease_pct, rules.max_removed_count) == (5.0, 10.0, 2)
+
+
+def test_diff_table_shows_prices_as_money_and_missing_values_plainly(window: PlumbScoutMainWindow):
+    row = window.diff_panel._normalize_row({
+        "status": "changed",
+        "unique_key": "TEE-22",
+        "changed_fields": ["price", "price_currency"],
+        "previous_data": {"sku": "TEE-22", "price": "6.9", "price_currency": "EUR"},
+        "current_data": {"sku": "TEE-22", "price": None, "price_currency": None},
+    }, ["price"])
+    assert row["previous"] == "price: 6.90, price_currency: EUR"
+    assert row["current"] == "price: (missing), price_currency: (missing)"
+
+
+def test_diff_kpi_total_says_it_counts_products_in_the_scan(window: PlumbScoutMainWindow):
+    window.diff_panel.set_diff_result({"rows": [], "counts": {"added": 1, "changed": 6, "removed": 1, "total": 10}})
+    assert window.diff_panel.lbl_total.text() == "Products in scan: 10"
+
+
+def test_history_shows_full_dates_and_money_prices(window: PlumbScoutMainWindow, tmp_path: Path):
+    window.resize(1280, 800)
+    window.show()
+    html_file = tmp_path / "list.html"
+    html_file.write_text("<table><tr><td>P-14</td><td>26.5</td></tr><tr><td>P-20</td><td>32</td></tr></table>",
+                         encoding="utf-8")
+    window.scanner_panel.set_source(str(html_file))
+    assert window.scanner_panel.trigger_scan(save=True) is not None
+    history = window.history_panel
+    history.refresh_history()
+    window.tabs.setCurrentIndex(window.TAB_HISTORY)
+    window.repaint()
+    table = history.snapshots_table
+    assert table.columnWidth(1) >= table.sizeHintForColumn(1), "Created At must not be elided"
+    recs = history.records_table
+    col = [recs.horizontalHeaderItem(c).text() for c in range(recs.columnCount())].index("price")
+    prices = {recs.item(r, col).text() for r in range(recs.rowCount())}
+    assert prices == {"26.50", "32.00"}
+
+
+def test_first_scan_is_reported_as_a_baseline_and_a_failed_scan_updates_the_status(
+    window: PlumbScoutMainWindow, tmp_path: Path
+):
+    panel = window.scanner_panel
+    html_file = tmp_path / "list.html"
+    html_file.write_text(DEMO_HTML_V1, encoding="utf-8")
+    panel.set_source(str(html_file))
+    assert panel.trigger_scan(save=True) is not None
+    assert "first snapshot, 2 products saved as the baseline" in panel.log.toPlainText()
+    assert "added=2" not in panel.log.toPlainText()
+    assert window._status_label.text().startswith("Baseline saved: 2 products")
+
+    html_file.write_text("<html><body>Back soon.</body></html>", encoding="utf-8")
+    assert panel.trigger_scan(save=True) is None
+    assert window._status_label.text().startswith("Scan failed:")
+
+
+def test_empty_allowlist_is_explained(window: PlumbScoutMainWindow):
+    panel = window.scanner_panel
+    window.show()
+    window.tabs.setCurrentIndex(window.TAB_SCANNER)
+    panel.allowlist.clear()
+    assert panel.allowlist_hint.isVisible()
+    assert "Local HTML files always work" in panel.allowlist_hint.text()
+    panel.add_domain("supplier.example.com")
+    assert not panel.allowlist_hint.isVisible()

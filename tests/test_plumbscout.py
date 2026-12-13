@@ -126,7 +126,7 @@ def test_snapshot_save_load_latest_compare():
     with tempfile.TemporaryDirectory() as tmpdir:
         cfg = SnapshotConfig(history_dir=Path(tmpdir))
         history = SnapshotHistory(cfg)
-        snap_id_1 = history.save_snapshot([
+        history.save_snapshot([
             {"unique_key": "P-1", "data": {"sku": "P-1", "price": Decimal("10.00")}},
         ])
         latest1 = latest_snapshot(cfg)

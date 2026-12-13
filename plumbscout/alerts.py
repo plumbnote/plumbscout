@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
+from .config import ConfigValidationError
+
 
 @dataclass(frozen=True)
 class AlertRules:
@@ -27,35 +29,34 @@ class AlertRules:
 
     @classmethod
     def from_dict(cls, data: Optional[Dict[str, Any]]) -> "AlertRules":
-        if not isinstance(data, dict):
+        """Build rules from a config ``alerts`` block. ``null`` or ``0`` switches a rule off.
+
+        Invalid values raise ``ConfigValidationError`` instead of silently weakening a rule.
+        """
+        if data is None:
             return cls()
+        if not isinstance(data, dict):
+            raise ConfigValidationError("alerts must be an object")
 
-        def _opt_float(key: str, default: Optional[float]) -> Optional[float]:
+        def _number(key: str, default: Optional[float], kind: type) -> Optional[float]:
             val = data.get(key, default)
-            if val is None or val == "":
+            if val is None:
                 return None
-            try:
-                f = float(val)
-                return f if f >= 0 else None
-            except (TypeError, ValueError):
-                return default
+            if isinstance(val, bool) or not isinstance(val, (int, float)) or val < 0 or val != val:
+                raise ConfigValidationError(f"alerts.{key} must be a non-negative number or null")
+            if kind is int and val != int(val):
+                raise ConfigValidationError(f"alerts.{key} must be a whole number or null")
+            return kind(val)
 
-        def _opt_int(key: str, default: Optional[int]) -> Optional[int]:
-            val = data.get(key, default)
-            if val is None or val == "":
-                return None
-            try:
-                i = int(val)
-                return i if i >= 0 else None
-            except (TypeError, ValueError):
-                return default
-
+        enabled = data.get("enabled", True)
+        if not isinstance(enabled, bool):
+            raise ConfigValidationError("alerts.enabled must be true or false")
         return cls(
-            enabled=bool(data.get("enabled", True)),
-            max_price_increase_pct=_opt_float("max_price_increase_pct", 10.0),
-            max_price_decrease_pct=_opt_float("max_price_decrease_pct", 20.0),
-            max_removed_count=_opt_int("max_removed_count", 1),
-            max_added_count=_opt_int("max_added_count", None),
+            enabled=enabled,
+            max_price_increase_pct=_number("max_price_increase_pct", 10.0, float),
+            max_price_decrease_pct=_number("max_price_decrease_pct", 20.0, float),
+            max_removed_count=_number("max_removed_count", 1, int),
+            max_added_count=_number("max_added_count", None, int),
         )
 
 
@@ -67,6 +68,11 @@ class AlertViolation:
     rule: str
     message: str
     unique_key: Optional[str] = None
+
+
+def _money(value: Any) -> str:
+    from .diff_service import _money as money  # late import: diff_service is the heavier module
+    return money(value)
 
 
 def _names(keys: Any, limit: int = 5) -> str:
@@ -117,6 +123,17 @@ def evaluate_diff_alerts(
             )
         )
 
+    mass = diff_result.get("mass_price_change")
+    if isinstance(mass, dict):  # always on: a shifted column mapping looks exactly like this
+        violations.append(AlertViolation(
+            severity="critical",
+            rule="mass_price_change",
+            message=(
+                f"{mass.get('changed')} of {mass.get('known')} products changed price in one scan; "
+                f"if this was not a supplier-wide price change, check the column mapping"
+            ),
+        ))
+
     added_count = int(counts.get("added", 0) or 0)
     if rules.max_added_count is not None and added_count >= rules.max_added_count and rules.max_added_count > 0:
         violations.append(
@@ -148,7 +165,7 @@ def evaluate_diff_alerts(
             violations.append(AlertViolation(
                 severity="warning",
                 rule="price_missing",
-                message=f"{key}: {name} is no longer listed (was {previous.get(name)})",
+                message=f"{key}: {name} is no longer listed (was {_money(previous.get(name))})",
                 unique_key=key,
             ))
         price_deltas = row.get("price_deltas") or {}

@@ -6,12 +6,12 @@ import sys
 from pathlib import Path
 from typing import Optional, Sequence
 
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import QStandardPaths, QTimer
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication
 
 from plumbscout import __version__
-from plumbscout.config import PlumbScoutConfig, create_default_config
+from plumbscout.config import PlumbScoutConfig, config_to_dict, create_default_config
 from plumbscout.providers import load_theme_preference
 from plumbscout.ui.main_window import PlumbScoutMainWindow
 from plumbscout.ui.theme import apply_theme
@@ -46,9 +46,20 @@ def create_application(argv: Optional[Sequence[str]] = None) -> QApplication:
     return app
 
 
+def default_gui_config() -> PlumbScoutConfig:
+    """Defaults with history and cache in the per-user app data folder, not the working directory.
+
+    The Start Menu shortcut starts in the home folder, so a relative ``.history`` would land there.
+    """
+    data_dir = Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppDataLocation))
+    flat = config_to_dict(create_default_config())
+    flat.update(history_dir=str(data_dir / "history"), cache_dir=str(data_dir / "cache"))
+    return PlumbScoutConfig.from_dict(flat)
+
+
 def create_main_window(config: Optional[PlumbScoutConfig] = None) -> PlumbScoutMainWindow:
     """Instantiate the PlumbScoutMainWindow with the given or default config."""
-    return PlumbScoutMainWindow(config=config or create_default_config())
+    return PlumbScoutMainWindow(config=config or default_gui_config())
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:

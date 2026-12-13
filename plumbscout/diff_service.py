@@ -4,11 +4,12 @@ import csv
 import html as html_lib
 import io
 import json
+import re
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 
-from .config import PlumbScoutConfig
+from .config import PlumbScoutConfig, config_to_dict  # noqa: F401  (re-exported)
 from .extraction import Extractor, ValidationError, parse_html_table
 from .retrieval import Retriever
 from .snapshot import SnapshotHistory, canonical_data, decimal_str
@@ -19,6 +20,8 @@ _STATUS_RANK = {"changed": 0, "added": 1, "removed": 2}
 #: A scan that loses more than this share of the previously known products is treated as a
 #: broken extraction (changed layout, partial page, wrong catalogue), not as real removals.
 MASS_REMOVAL_FRACTION = 0.5
+# Below this many known products "most prices changed" is a normal update, not a sign of a shifted column.
+MASS_PRICE_CHANGE_MIN_KNOWN = 5
 
 
 class SuspectExtractionError(ValidationError):
@@ -275,9 +278,16 @@ def export_diff_text(diff_result: Dict[str, Any], price_fields: Optional[Iterabl
     return "\n".join(lines) + "\n"
 
 
+_MD_SPECIAL = re.compile(r"([\\`*_{}\[\]()<>#+!|~])")
+
+
 def _md_escape(value: Any) -> str:
+    """Scraped text as inert Markdown: no links, images, HTML, emphasis or broken table cells."""
     text = str(value if value is not None else "")
-    return text.replace("\\", "\\\\").replace("|", "\\|").replace("\r\n", " ").replace("\n", " ")
+    text = text.replace("\r\n", " ").replace("\n", " ").replace("\r", " ")
+    # GitHub-flavoured Markdown links bare http(s):// and www. text; break both with a zero-width space.
+    text = re.sub(r"(?i)://|\bwww(?=\.)", lambda m: ":​//" if m.group(0) == "://" else m.group(0) + "​", text)
+    return _MD_SPECIAL.sub(r"\\\1", text)
 
 
 def export_diff_markdown(
@@ -313,8 +323,8 @@ def export_diff_markdown(
             f"| {_md_escape(str(row.get('status', '')).capitalize())} "
             f"| {_md_escape(row.get('unique_key', ''))} "
             f"| {_md_escape(changed_str)} "
-            f"| `{_md_escape(prev_str)}` "
-            f"| `{_md_escape(curr_str)}` "
+            f"| {_md_escape(prev_str)} "
+            f"| {_md_escape(curr_str)} "
             f"| {_md_escape(_format_price_column(deltas, 'delta'))} "
             f"| {_md_escape(_format_price_column(deltas, 'percent'))} |"
         )
@@ -416,7 +426,7 @@ def extract_for_snapshot(html: str, config: PlumbScoutConfig) -> List[Dict[str, 
     return _extract(html, config)[0]
 
 
-def _extract(html: str, config: PlumbScoutConfig) -> "tuple[List[Dict[str, Any]], List[str]]":
+def _extract(html: str, config: PlumbScoutConfig) -> "tuple[List[Dict[str, Any]], List[str], List[str]]":
     extractor = Extractor(config.extraction)
     extracted = extractor.extract_table(html)
     records: List[Dict[str, Any]] = []
@@ -430,11 +440,38 @@ def _extract(html: str, config: PlumbScoutConfig) -> "tuple[List[Dict[str, Any]]
                 value = decimal_str(value)
             data[key] = value
         records.append({"unique_key": unique_key, "data": data})
-    return records, extractor.warnings
+    return records, extractor.warnings, extractor.unreadable
 
 
-def read_source(source: str, config: PlumbScoutConfig, offline: bool = False, refresh: bool = False) -> "tuple[str, bool]":
-    """Return ``(html, from_cache)`` for a local file path or an allowlisted http(s) URL."""
+_META_CHARSET_RE = re.compile(rb"""<meta[^>]+charset\s*=\s*["']?\s*([A-Za-z0-9_.:-]+)""", re.IGNORECASE)
+
+
+def decode_html(raw: bytes) -> "tuple[str, Optional[str]]":
+    """Decode a saved web page: UTF-8 (BOM or not), else the ``<meta charset>``, else Windows-1252.
+
+    Returns ``(text, warning)``; ``warning`` is set when the encoding had to be guessed.
+    """
+    try:
+        return raw.decode("utf-8-sig"), None
+    except UnicodeDecodeError:
+        pass
+    match = _META_CHARSET_RE.search(raw[:4096])
+    if match:
+        name = match.group(1).decode("ascii", "replace")
+        try:
+            return raw.decode(name), None
+        except (LookupError, UnicodeDecodeError):
+            pass
+    # shortcut: cp1252 is the usual encoding of a non-UTF-8 page saved on Windows; anything else is a guess.
+    return raw.decode("cp1252", errors="replace"), "page is not UTF-8 and declares no usable charset; read it as Windows-1252"
+
+
+def read_source(source: str, config: PlumbScoutConfig, offline: bool = False, refresh: bool = False,
+                warnings: Optional[List[str]] = None) -> "tuple[str, bool]":
+    """Return ``(html, from_cache)`` for a local file path or an allowlisted http(s) URL.
+
+    A guessed file encoding is appended to ``warnings`` when a list is given.
+    """
     if source.startswith("http://") or source.startswith("https://"):
         retriever = Retriever(config.retrieval)
         return retriever.fetch(source, offline=offline, refresh=refresh), retriever.last_from_cache
@@ -442,11 +479,12 @@ def read_source(source: str, config: PlumbScoutConfig, offline: bool = False, re
     if not path.is_file():
         raise FileNotFoundError(f"Source file not found: {source}")
     try:
-        return path.read_bytes().decode("utf-8-sig"), False
-    except UnicodeError as exc:
-        raise ValueError(f"Source file is not UTF-8 text: {source}") from exc
+        text, warning = decode_html(path.read_bytes())
     except OSError as exc:
         raise FileNotFoundError(f"Source file not found: {source}") from exc
+    if warning and warnings is not None:
+        warnings.append(f"{source}: {warning}")
+    return text, False
 
 
 def run_scan_workflow(
@@ -461,9 +499,13 @@ def run_scan_workflow(
 
     Any failure (unreachable page, empty page, changed layout) raises before the
     history is touched, so a broken scan is never recorded as "products removed".
+    With ``save=False`` the caller can store the result later with :func:`save_scan`.
     """
-    html, from_cache = read_source(source, config, offline=offline, refresh=refresh)
-    records, warnings = _extract(html, config)
+    read_warnings: List[str] = []
+    html, from_cache = read_source(source, config, offline=offline, refresh=refresh, warnings=read_warnings)
+    records, warnings, unreadable = _extract(html, config)
+    warnings = read_warnings + warnings
+    skipped_count = len(unreadable)
     history = SnapshotHistory(config.snapshot)
     latest = history.latest_snapshot()
     previous_records: List[Dict[str, Any]] = []
@@ -482,9 +524,8 @@ def run_scan_workflow(
     # Stable section headings are normal. More skipped rows than last time means rows that
     # used to parse no longer do: that travels with the diff, so a removal is never
     # reported without saying the product may simply be unreadable.
-    skipped = [w for w in warnings if "section heading" in w]
-    before = latest.get("skipped_rows", 0) if isinstance(latest, dict) else len(skipped)
-    diff_result["extraction_warnings"] = skipped if len(skipped) > before else []
+    before = latest.get("skipped_rows", 0) if isinstance(latest, dict) else skipped_count
+    diff_result["extraction_warnings"] = unreadable if skipped_count > before else []
     removed = diff_result["counts"]["removed"]
     known = len(_record_map(previous_records))
     if known and not allow_mass_removal and removed > known * MASS_REMOVAL_FRACTION:
@@ -495,19 +536,48 @@ def run_scan_workflow(
             f"catalogue (use a separate history_dir per supplier). Nothing was saved. "
             f"If the products really were removed, re-run with mass removal allowed (--allow-mass-removal).",
         )
-    snapshot_id = None
-    if save:
-        snapshot_id = history.save_snapshot(records, skipped_rows=len(skipped))
-    return {
+    # A column mapping that slid onto another numeric column changes every price at once.
+    repriced = sum(1 for row in diff_result["rows"] if row.get("price_deltas"))
+    if known >= MASS_PRICE_CHANGE_MIN_KNOWN and repriced > known * MASS_REMOVAL_FRACTION:
+        diff_result["mass_price_change"] = {"changed": repriced, "known": known}
+    result = {
         "source": source,
         "from_cache": from_cache,
         "warnings": warnings,
         "records": records,
+        "skipped_rows": skipped_count,
         "diff": diff_result,
-        "snapshot_id": snapshot_id,
+        "snapshot_id": None,
         "previous_snapshot_id": previous_snapshot_id,
-        "saved": save,
+        "previous_skipped_rows": latest.get("skipped_rows", 0) if isinstance(latest, dict) else None,
+        "saved": False,
+        "unchanged": False,
     }
+    if save:
+        save_scan(result, config)
+    return result
+
+
+def save_scan(result: Dict[str, Any], config: PlumbScoutConfig) -> Optional[str]:
+    """Store a scan from :func:`run_scan_workflow` and prune old snapshots.
+
+    A scan identical to the latest snapshot is not stored again (``result["unchanged"]``
+    becomes True and ``snapshot_id`` is the existing one), so history grows only with changes.
+    """
+    counts = result["diff"].get("counts") or {}
+    same = (
+        result["previous_snapshot_id"] is not None
+        and not any(counts.get(k) for k in ("added", "changed", "removed"))
+        and result["previous_skipped_rows"] == result["skipped_rows"]
+    )
+    history = SnapshotHistory(config.snapshot)
+    if same:
+        result.update(snapshot_id=result["previous_snapshot_id"], unchanged=True, saved=False)
+    else:
+        snap_id = history.save_snapshot(result["records"], skipped_rows=result["skipped_rows"])
+        result.update(snapshot_id=snap_id, saved=True)
+    history.prune(config.snapshot.keep_snapshots)
+    return result["snapshot_id"]
 
 
 def compare_snapshots_by_id(
@@ -528,24 +598,3 @@ def compare_snapshots_by_id(
     if not isinstance(current_records, list) or not isinstance(previous_records, list):
         raise ValueError("Snapshot records must be a list")
     return compute_detailed_diff(current_records, previous_records, price_fields=price_fields)
-
-
-def config_to_dict(config: PlumbScoutConfig) -> Dict[str, Any]:
-    """Flatten a config into a JSON-serializable dict accepted by ``from_dict``."""
-    cache_dir = config.retrieval.cache_dir
-    return {
-        "schema": dict(config.extraction.schema),
-        "required_fields": sorted(config.extraction.required_fields),
-        "price_fields": sorted(config.extraction.price_fields),
-        "unique_key_fields": sorted(config.extraction.unique_key_fields),
-        "column_indexes": dict(config.extraction.column_indexes),
-        "decimal_separator": config.extraction.decimal_separator,
-        "allowlist": sorted(config.retrieval.allowlist),
-        "max_redirects": config.retrieval.max_redirects,
-        "pacing_delay": config.retrieval.pacing_delay,
-        **config.retrieval.limits(),
-        "cache_dir": None if cache_dir is None else str(cache_dir),
-        "history_dir": str(config.snapshot.history_dir),
-        "export_formats": sorted(config.snapshot.export_formats),
-        "deterministic_reporting": config.snapshot.deterministic_reporting,
-    }
