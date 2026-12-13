@@ -71,6 +71,7 @@ jobs:
           python -m venv /tmp/wheelenv
           /tmp/wheelenv/bin/pip install dist/*.whl
           cd /tmp && /tmp/wheelenv/bin/plumbscout --version && /tmp/wheelenv/bin/plumbscout demo --out /tmp/demo-out
+          test -f "$(/tmp/wheelenv/bin/plumbscout skill path)"
 
   installers:
     name: installer (${{ matrix.os }}, ${{ matrix.method }})

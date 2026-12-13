@@ -15,7 +15,8 @@ ROOT = Path(__file__).resolve().parents[1]
 def test_readme_opens_with_install_first_run_and_next_steps():
     text = (ROOT / "README.md").read_text(encoding="utf-8")
     headings = re.findall(r"^## (.+)$", text, re.M)
-    assert headings[:3] == ["Install", "First run", "Next steps"]
+    assert headings[:4] == ["Install", "First run", "Use it from Claude, Cursor, VS Code or your terminal agent",
+                            "Next steps"]
     install = text.split("## Install\n", 1)[1].split("## First run", 1)[0]
     commands = re.findall(r"```\w*\n(.+?)\n```", install)
     assert commands == [
@@ -23,7 +24,7 @@ def test_readme_opens_with_install_first_run_and_next_steps():
         "curl -fsSL https://raw.githubusercontent.com/plumbnote/plumbscout/main/install.sh | sh",
         'pipx install "plumbscout @ https://github.com/plumbnote/plumbscout/archive/main.tar.gz"',
     ]
-    first_run = text.split("## First run\n", 1)[1].split("## Next steps", 1)[0]
+    first_run = text.split("## First run\n", 1)[1].split("## Use it from", 1)[0]
     assert re.findall(r"```sh\n(.+?)\n```", first_run) == ["plumbscout demo"]
 
 

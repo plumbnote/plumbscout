@@ -46,6 +46,36 @@ reports to `./plumbscout-demo/` (plus the webhook payload `watch` would send, wr
    History untouched (2 snapshots); nothing was reported as removed.
 ```
 
+## Use it from Claude, Cursor, VS Code or your terminal agent
+
+PlumbScout includes a local MCP server (`plumbscout mcp`, stdio, no extra install). Connect it with one command:
+
+| App | Command |
+|---|---|
+| Claude Desktop | `plumbscout mcp setup --client claude-desktop` (writes its config; restart Claude) |
+| Cursor | `plumbscout mcp setup --client cursor` (writes `~/.cursor/mcp.json`) |
+| VS Code | `plumbscout mcp setup --client vscode` (prints the `.vscode/mcp.json` entry) |
+| Claude Code | `plumbscout mcp setup --client claude-code` (prints the `claude mcp add` command) |
+| Codex | `plumbscout mcp setup --client codex` (prints the `codex mcp add` command) |
+| Gemini CLI | `plumbscout mcp setup --client gemini` (writes `~/.gemini/settings.json`) |
+| OpenCode | `plumbscout mcp setup --client opencode` (prints the `opencode mcp add` command) |
+
+`plumbscout mcp setup` alone lists all of them and changes nothing; `--print` shows the entry without
+writing. An existing config keeps its other servers and is backed up to `<file>.bak` first.
+
+Tools (all read local files only; none fetches a URL, sends a webhook or writes to your history):
+
+- `extract_prices`: the products and prices in a saved `.html` or `.csv` price list, plus unreadable rows.
+- `compare_price_lists`: two saved price lists, what was added, removed and changed, by how much, and the alerts.
+- `show_history`: a config's recent snapshots and what changed between them (read-only).
+- `run_demo`: the offline demo in a temporary folder; returns its summary and sample file paths.
+
+Skill: `plumbscout skill install` adds the PlumbScout skill to Claude Code. For Claude.ai or Claude
+Desktop, zip the folder that `plumbscout skill path` prints and upload it as a skill in Claude's settings.
+
+ChatGPT and Grok only connect to MCP servers on the internet, which PlumbScout does not offer, and
+there is no Grok CLI to set up.
+
 ## Next steps
 
 1. Pick a layout and save it as your config: `plumbscout templates`, then
@@ -257,6 +287,8 @@ thread, so the UI never freezes on a slow supplier.
 | `plumbscout init` | Print a default config |
 | `plumbscout cache --clear [--config F]` | Delete PlumbScout cache entries (only its own SHA-256 files) |
 | `plumbscout gui` | Open the desktop app |
+| `plumbscout mcp` / `plumbscout mcp setup [--client C] [--print]` | Run the local MCP server, or connect it to an AI app ([details](#use-it-from-claude-cursor-vs-code-or-your-terminal-agent)) |
+| `plumbscout skill install \| path` | Install the Claude skill to `~/.claude/skills/plumbscout/`, or print the packaged file |
 
 ### Exit codes
 

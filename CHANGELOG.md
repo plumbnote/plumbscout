@@ -37,6 +37,13 @@ Prepared, not yet tagged or published.
 
 ### Added
 
+- **Use PlumbScout from Claude, Cursor, VS Code and terminal agents.** `plumbscout mcp` runs a local
+  stdio MCP server (standard library only) with four read-only tools: `extract_prices`,
+  `compare_price_lists` (`.html` or `.csv` files), `show_history` and `run_demo`. None fetches a URL,
+  sends a webhook or writes to a snapshot history. `plumbscout mcp setup --client
+  {claude-desktop,cursor,gemini}` adds it to that app's config (keeps other servers, writes a `.bak`,
+  refuses a file that is not valid JSON with exit 2); `--client {claude-code,codex,opencode,vscode}`
+  prints the command or entry instead. `plumbscout skill install` / `skill path` ship a Claude skill.
 - `plumbscout demo`: an offline end-to-end demo on two bundled sample supplier catalogues. It runs
   the real engine (extraction, snapshots, diff, alerts, reports) and shows a broken page being
   rejected. Replaces the old `demo/run.py`, which did not use the engine.
