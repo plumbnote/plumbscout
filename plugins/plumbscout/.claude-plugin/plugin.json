@@ -1,6 +1,6 @@
 {
   "name": "plumbscout",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "description": "Read and compare supplier price lists saved on your computer: what was added, removed and changed, by how much, and which alerts fired.",
   "author": { "name": "Plumbnote", "url": "https://plumbnote.com" },
   "homepage": "https://plumbnote.github.io/plumbscout/",

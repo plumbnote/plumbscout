@@ -167,7 +167,7 @@ supplier catalogues: plumbing, electrical, hardware, parts, B2B distribution.
   accent. Dark and light themes, plus System (follows the OS) when set in PlumbCenter.
 - 🤖 **AI agents.** A local MCP server (`plumbscout mcp`) with tools, resources and prompts, a
   Claude Code plugin, and a Claude skill. See [below](#use-it-from-claude-cursor-vs-code-or-your-terminal-agent).
-- ✅ **GitHub Action.** `uses: plumbnote/plumbscout@v1.3.0` scans or diffs in CI, writes reports and
+- ✅ **GitHub Action.** `uses: plumbnote/plumbscout@v1.3.1` scans or diffs in CI, writes reports and
   fails the step when an alert fires. See [GitHub Action](docs/GITHUB_ACTION.md).
 - 📦 **Ships everywhere.** One-line installers (with a Start Menu shortcut on Windows),
   `pipx`/`uv` friendly, and a standalone Windows `.exe` on every release.
@@ -178,8 +178,8 @@ supplier catalogues: plumbing, electrical, hardware, parts, B2B distribution.
 <summary>Other ways to install, and installer options</summary>
 
 ```sh
-# uv (use main instead of v1.3.0 for the development version)
-uv tool install "plumbscout @ https://github.com/plumbnote/plumbscout/archive/v1.3.0.tar.gz"
+# uv (use main instead of v1.3.1 for the development version)
+uv tool install "plumbscout @ https://github.com/plumbnote/plumbscout/archive/v1.3.1.tar.gz"
 
 # From source (for development)
 git clone https://github.com/plumbnote/plumbscout.git
@@ -189,7 +189,7 @@ cd plumbscout && pip install -e ".[dev]"
 **No Python?** Download `PlumbScout.exe` from the
 [latest release](https://github.com/plumbnote/plumbscout/releases/latest) and run it.
 
-Installer options: the installers install the v1.3.0 release; `PLUMBSCOUT_REF=main` (or another tag) changes that, `PLUMBSCOUT_INSTALL_DRY_RUN=1` prints
+Installer options: the installers install the v1.3.1 release; `PLUMBSCOUT_REF=main` (or another tag) changes that, `PLUMBSCOUT_INSTALL_DRY_RUN=1` prints
 the plan without changing anything. PowerShell also accepts `-Ref`, `-NoShortcut`,
 `-NoPathUpdate` and `-DryRun` when you run the script from a file.
 
@@ -276,7 +276,7 @@ Alert thresholds can live in your config so every run uses them:
 }
 ```
 
-**Run it free on GitHub Actions:** this repository is a GitHub Action (`uses: plumbnote/plumbscout@v1.3.0`).
+**Run it free on GitHub Actions:** this repository is a GitHub Action (`uses: plumbnote/plumbscout@v1.3.1`).
 It installs PlumbScout from PyPI, runs `scan` or `diff` with `--fail-on-alert`, writes HTML, JSON,
 Markdown and JUnit reports, adds the changes to the job summary, can comment on the pull request,
 and fails the step when a price alert fires. See [GitHub Action](docs/GITHUB_ACTION.md) and the
