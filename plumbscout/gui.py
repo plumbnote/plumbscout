@@ -75,6 +75,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     app = create_application(qt_argv)
     window = create_main_window()
     window.show()
+    if not smoke_test:
+        window.start_update_check()  # background thread; off via Help menu or PLUMBSCOUT_NO_UPDATE_CHECK
 
     if smoke_test:
         def _finish_smoke() -> None:

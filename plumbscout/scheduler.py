@@ -26,6 +26,7 @@ from .diff_service import (
     export_diff_csv,
     export_diff_html,
     export_diff_json,
+    export_diff_junit,
     export_diff_markdown,
     export_diff_text,
     is_unchanged,
@@ -55,9 +56,11 @@ def parse_interval(text: str) -> float:
     return seconds
 
 
-def render_report(diff_result: Dict[str, Any], fmt: str) -> str:
-    """Render a detailed diff as json, csv, md or html."""
+def render_report(diff_result: Dict[str, Any], fmt: str, alerts: Optional[List[AlertViolation]] = None) -> str:
+    """Render a detailed diff as json, csv, md, html, txt or JUnit xml (which also lists the alerts)."""
     fmt = fmt.lower().lstrip(".")
+    if fmt in ("xml", "junit"):
+        return export_diff_junit(diff_result, alerts or [])
     if fmt == "json":
         return export_diff_json(diff_result)
     if fmt == "csv":
@@ -68,13 +71,13 @@ def render_report(diff_result: Dict[str, Any], fmt: str) -> str:
         return export_diff_html(diff_result)
     if fmt in ("txt", "text"):
         return export_diff_text(diff_result)
-    raise ValueError(f"Unsupported report format: {fmt!r} (use json, csv, md, html or txt)")
+    raise ValueError(f"Unsupported report format: {fmt!r} (use json, csv, md, html, txt or xml for JUnit)")
 
 
-def write_report(diff_result: Dict[str, Any], path: Path) -> Path:
-    """Write a diff report, picking the format from the file extension."""
+def write_report(diff_result: Dict[str, Any], path: Path, alerts: Optional[List[AlertViolation]] = None) -> Path:
+    """Write a diff report, picking the format from the file extension (.xml is JUnit)."""
     path = Path(path)
-    content = render_report(diff_result, path.suffix or "json")
+    content = render_report(diff_result, path.suffix or "json", alerts)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(content, encoding="utf-8", newline="")
     return path
@@ -197,7 +200,7 @@ def scan_once(
     refresh: bool = False,
     save: bool = True,
     allow_mass_removal: bool = False,
-    report_path: Optional[Path] = None,
+    report_path: "Optional[Path | List[Path]]" = None,
     webhook_url: Optional[str] = None,
     notify_on: str = "alerts",
 ) -> WatchRun:
@@ -230,9 +233,9 @@ def scan_once(
         snapshot_id=result.get("snapshot_id"),
     )
     problems: List[str] = []
-    if report_path is not None:
+    for path in [report_path] if isinstance(report_path, (str, Path)) else report_path or []:
         try:
-            write_report(diff, report_path)
+            write_report(diff, path, alerts)
         except (OSError, ValueError) as exc:  # a full disk or locked file must not stop the watch
             problems.append(f"report not written: {exc}")
 

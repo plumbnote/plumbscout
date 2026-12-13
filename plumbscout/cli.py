@@ -181,8 +181,8 @@ def _cmd_scan(args) -> int:
     # either fails, the change is still unsaved and the next scan reports it again.
     detailed = result["diff"]
     has_previous = result["previous_snapshot_id"] is not None
-    report_path = write_report(detailed, args.report) if args.report else None
     violations = evaluate_diff_alerts(detailed, rules) if has_previous else []
+    report_paths = [write_report(detailed, path, violations) for path in args.report or []]
     save_scan(result, cfg)
 
     for warning in result["warnings"]:
@@ -198,8 +198,8 @@ def _cmd_scan(args) -> int:
         print(f"No changes since snapshot {result['snapshot_id']}; nothing new saved.")
     else:
         print(f"Saved new snapshot with ID {result['snapshot_id']}")
-    if report_path:
-        print(f"Wrote report to {report_path}")
+    for path in report_paths:
+        print(f"Wrote report to {path}")
     _print_alerts(violations)
     return 1 if (violations and args.fail_on_alert) else 0
 
@@ -218,11 +218,11 @@ def _cmd_diff(args) -> int:
     for warning in warnings:
         print(f"warning: {warning}", file=sys.stderr)
     detailed = compute_detailed_diff(new_records, old_records, price_fields=cfg.extraction.price_fields)
-    report_path = write_report(detailed, args.report) if args.report else None
     violations = evaluate_diff_alerts(detailed, _alert_rules_from_args(args))
+    report_paths = [write_report(detailed, path, violations) for path in args.report or []]
     print(export_diff_text(detailed, cfg.extraction.price_fields), end="")
-    if report_path:
-        print(f"Wrote report to {report_path}")
+    for path in report_paths:
+        print(f"Wrote report to {path}")
     _print_alerts(violations)
     return 1 if (violations and args.fail_on_alert) else 0
 
@@ -322,27 +322,66 @@ def _cmd_watch(args) -> int:
     return EXIT_OK
 
 
+def template_config(template_id: str):
+    """A built-in template as a ready-to-use flat config, or None for an unknown id."""
+    from .templates import get_template
+
+    tmpl = get_template(template_id)
+    if tmpl is None:
+        return None
+    flat = _default_config()
+    flat.update({
+        "schema": dict(tmpl.schema),
+        "required_fields": sorted(tmpl.required_fields),
+        "price_fields": sorted(tmpl.price_fields),
+        "unique_key_fields": sorted(tmpl.unique_key_fields),
+        "column_indexes": dict(tmpl.column_indexes),
+    })
+    return flat
+
+
 def _cmd_templates(args) -> int:
     """List built-in catalogue templates or print one as a ready-to-use config."""
-    from .templates import get_template, list_templates
+    from .templates import list_templates
 
     if args.template_id:
-        tmpl = get_template(args.template_id)
-        if tmpl is None:
+        flat = template_config(args.template_id)
+        if flat is None:
             return _fail(f"Unknown template: {args.template_id}")
-        flat = _default_config()
-        flat.update({
-            "schema": dict(tmpl.schema),
-            "required_fields": sorted(tmpl.required_fields),
-            "price_fields": sorted(tmpl.price_fields),
-            "unique_key_fields": sorted(tmpl.unique_key_fields),
-            "column_indexes": dict(tmpl.column_indexes),
-        })
         print(json.dumps(flat, indent=2))
         return 0
     for tmpl in list_templates():
         print(f"{tmpl.id:<18} {tmpl.category:<14} {tmpl.name} - {tmpl.description}")
     return 0
+
+
+def _cmd_guide(args) -> int:
+    """Print the step-by-step guide (the same tours as ? in the desktop app)."""
+    from .guide import TOURS, get_tour, render_text
+
+    if args.list:
+        for tour in TOURS:
+            print(f"{tour.id:<10} {tour.title}")
+        return 0
+    tour = get_tour(args.tour) if args.tour else None
+    if args.tour and tour is None:
+        return _fail(f"Unknown tour: {args.tour} (choose from {', '.join(t.id for t in TOURS)})")
+    print(render_text(tour), end="")
+    return 0
+
+
+def _cmd_check_update(args) -> int:
+    """Ask GitHub Releases whether a newer PlumbScout is out; exit 3 when it cannot be reached."""
+    from . import updater
+
+    if updater.disabled_by_env():
+        print(f"Update checks are turned off ({updater.ENV_DISABLE} is set).")
+        return EXIT_OK
+    try:
+        print(updater.check().message())
+    except updater.UpdaterError as exc:
+        return _fail(f"could not check for updates: {exc}", EXIT_RUNTIME)
+    return EXIT_OK
 
 
 def _cmd_gui(args) -> int:
@@ -352,7 +391,9 @@ def _cmd_gui(args) -> int:
 
 
 def _add_alert_args(parser, stop_text: str = "Exit with status 1 when an alert rule fires") -> None:
-    parser.add_argument("--report", type=Path, help="Write the diff report (.json, .csv, .md, .html or .txt)")
+    parser.add_argument("--report", type=Path, action="append",
+                        help="Write the diff report; the extension picks the format: .html, .json, .md, "
+                             ".csv, .txt or .xml (JUnit). Repeat for several formats")
     parser.add_argument("--max-rise", type=float, help="Alert when a price rises by >= this %% (0 disables)")
     parser.add_argument("--max-drop", type=float, help="Alert when a price drops by >= this %% (0 disables)")
     parser.add_argument("--max-removed", type=int, help="Alert when >= N rows disappear (0 disables)")
@@ -425,6 +466,7 @@ _EXAMPLES = """examples:
   plumbscout diff old.html new.html --config scout.json --report changes.md
   plumbscout watch https://supplier.example/prices --config scout.json --every 6h
   plumbscout mcp setup --client claude-desktop     use it from Claude, Cursor, VS Code, Codex...
+  plumbscout guide                                 step-by-step guide to the screens and commands
 
 Run "plumbscout <command> --help" for a command's options. Exit codes: 0 ok, 1 alert
 (with --fail-on-alert), 2 usage/config/input error, 3 network or runtime error, 130 interrupted.
@@ -530,6 +572,16 @@ def main(argv=None) -> int:
     )
     templates_parser.add_argument("template_id", nargs="?", help="Template id to print as config JSON")
     templates_parser.set_defaults(func=_cmd_templates)
+
+    guide_parser = subparsers.add_parser(
+        "guide", help="Step-by-step guide to PlumbScout's screens and commands (the app's ? guide)")
+    guide_parser.add_argument("tour", nargs="?", help="Show one tour (see --list); default: all of them")
+    guide_parser.add_argument("--list", action="store_true", help="List the tours")
+    guide_parser.set_defaults(func=_cmd_guide)
+
+    update_parser = subparsers.add_parser(
+        "check-update", help="Check GitHub Releases for a newer PlumbScout (off with PLUMBSCOUT_NO_UPDATE_CHECK=1)")
+    update_parser.set_defaults(func=_cmd_check_update)
 
     gui_parser = subparsers.add_parser("gui", help="Launch the PlumbScout native Qt 6 desktop app")
     gui_parser.set_defaults(func=_cmd_gui)
