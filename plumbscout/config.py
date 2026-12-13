@@ -73,9 +73,9 @@ class RetrievalConfig:
         }
 
 
-#: Snapshots kept per history folder by default. Unchanged scans are not stored, so this is
-#: the last 200 *changes*, not the last 200 scans.
-DEFAULT_KEEP_SNAPSHOTS = 200
+#: Snapshots kept per history folder by default: 0 keeps all. History is never deleted
+#: unless the user sets a retention (``keep_snapshots`` or ``--keep N``).
+DEFAULT_KEEP_SNAPSHOTS = 0
 
 
 @dataclass

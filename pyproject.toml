@@ -7,10 +7,10 @@ name = "plumbscout"
 dynamic = ["version"]  # single source: plumbscout/__init__.py
 description = "Watch supplier price lists and catch every price change: native Qt 6 desktop app + CLI for HTML table extraction, snapshots, diffs, alerts and scheduled scans"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 license = "MIT"
 license-files = ["LICENSE"]
-authors = [{name = "Plumbnote"}]
+authors = [{name = "Nikolas Stepan / Plumbnote"}]
 keywords = [
     "price-monitoring",
     "price-tracker",
@@ -36,7 +36,6 @@ classifiers = [
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3 :: Only",
-    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",

@@ -22,7 +22,7 @@ def test_readme_opens_with_install_first_run_and_next_steps():
     assert commands == [
         "irm https://raw.githubusercontent.com/plumbnote/plumbscout/main/install.ps1 | iex",
         "curl -fsSL https://raw.githubusercontent.com/plumbnote/plumbscout/main/install.sh | sh",
-        'pipx install "plumbscout @ https://github.com/plumbnote/plumbscout/archive/main.tar.gz"',
+        'pipx install "plumbscout @ https://github.com/plumbnote/plumbscout/archive/v1.2.0.tar.gz"',
     ]
     first_run = text.split("## First run\n", 1)[1].split("## Use it from", 1)[0]
     assert re.findall(r"```sh\n(.+?)\n```", first_run) == ["plumbscout demo"]

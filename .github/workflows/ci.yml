@@ -22,7 +22,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest]
-        python-version: ["3.10", "3.11", "3.12", "3.13"]
+        python-version: ["3.11", "3.12", "3.13"]
         include:
           - os: windows-latest
             python-version: "3.12"
@@ -72,6 +72,29 @@ jobs:
           /tmp/wheelenv/bin/pip install dist/*.whl
           cd /tmp && /tmp/wheelenv/bin/plumbscout --version && /tmp/wheelenv/bin/plumbscout demo --out /tmp/demo-out
           test -f "$(/tmp/wheelenv/bin/plumbscout skill path)"
+
+  windows-exe:
+    name: standalone exe (MCP, skill) and MSIX
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Build PlumbScout.exe
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e .
+          .\build.ps1 -Clean -OneFile -Python (Get-Command python).Source
+      - name: Smoke test the exe (desktop start, mcp initialize, skill path)
+        run: python scripts/smoke_test_exe.py dist\PlumbScout.exe
+      - name: Package MSIX (unsigned, as the release does)
+        shell: pwsh
+        run: |
+          pip install pillow
+          python packaging/msix/build_msix.py --exe dist\PlumbScout.exe --version (python -c "import plumbscout; print(plumbscout.__version__)") --out msix\PlumbScout.msix
 
   installers:
     name: installer (${{ matrix.os }}, ${{ matrix.method }})

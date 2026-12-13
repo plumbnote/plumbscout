@@ -5,14 +5,14 @@
 #
 # Installs PlumbScout with pipx when available, then uv, then a private venv.
 # It never uses sudo, never edits your shell startup files, and never executes
-# a downloaded binary. Overrides: PLUMBSCOUT_REF (branch or tag, e.g. v1.1.0),
+# a downloaded binary. Overrides: PLUMBSCOUT_REF (tag or branch; default v1.2.0, e.g. main),
 # PLUMBSCOUT_PYTHON, PLUMBSCOUT_INSTALL_DIR, PLUMBSCOUT_BIN_DIR,
 # PLUMBSCOUT_SOURCE, PLUMBSCOUT_ARCHIVE_URL, PLUMBSCOUT_METHOD
 # (auto|pipx|uv|venv). PLUMBSCOUT_INSTALL_DRY_RUN=1 prints the plan only.
 set -eu
 
 REPO="${PLUMBSCOUT_REPO:-plumbnote/plumbscout}"
-REF="${PLUMBSCOUT_REF:-main}"
+REF="${PLUMBSCOUT_REF:-v1.2.0}"
 ASSET_URL="${PLUMBSCOUT_ARCHIVE_URL:-https://github.com/${REPO}/archive/${REF}.tar.gz}"
 SOURCE="${PLUMBSCOUT_SOURCE:-}"
 DRY_RUN="${PLUMBSCOUT_INSTALL_DRY_RUN:-0}"
@@ -77,9 +77,9 @@ if [ -z "$PYTHON" ]; then
         fi
     done
 fi
-[ -n "$PYTHON" ] || die "Python 3.10 or newer is required (https://www.python.org/downloads/)"
-"$PYTHON" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 10) else 1)' \
-    || die "Python 3.10 or newer is required; found $($PYTHON --version 2>&1)"
+[ -n "$PYTHON" ] || die "Python 3.11 or newer is required (https://www.python.org/downloads/)"
+"$PYTHON" -c 'import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)' \
+    || die "Python 3.11 or newer is required; found $($PYTHON --version 2>&1)"
 
 BASE="${PLUMBSCOUT_INSTALL_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/plumbscout}"
 VENV="$BASE/venv"

@@ -444,6 +444,14 @@ def _extract(html: str, config: PlumbScoutConfig) -> "tuple[List[Dict[str, Any]]
     return records, extractor.warnings, extractor.unreadable
 
 
+def csv_as_html_table(text: str) -> str:
+    """A CSV price list as one HTML table, so the same extractor reads .csv and .html."""
+    rows = csv.reader(io.StringIO(text.lstrip("\ufeff")))
+    body = "".join("<tr>" + "".join(f"<td>{html_lib.escape(cell)}</td>" for cell in row) + "</tr>\n"
+                   for row in rows if row)
+    return f"<table>\n{body}</table>"
+
+
 def read_source(source: str, config: PlumbScoutConfig, offline: bool = False, refresh: bool = False,
                 warnings: Optional[List[str]] = None) -> "tuple[str, bool]":
     """Return ``(html, from_cache)`` for a local file path or an allowlisted http(s) URL.
@@ -462,6 +470,8 @@ def read_source(source: str, config: PlumbScoutConfig, offline: bool = False, re
         raise FileNotFoundError(f"Source file not found: {source}") from exc
     if warning and warnings is not None:
         warnings.append(f"{source}: {warning}")
+    if path.suffix.lower() == ".csv":
+        text = csv_as_html_table(text)
     return text, False
 
 

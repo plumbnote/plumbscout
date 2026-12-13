@@ -4,7 +4,7 @@ Thanks for helping. Bug reports, template ideas, docs fixes and code are all wel
 
 ## Development setup
 
-PlumbScout targets **Python 3.10+** and uses **PySide6 (Qt 6)** for its native desktop app.
+PlumbScout targets **Python 3.11+** and uses **PySide6 (Qt 6)** for its native desktop app.
 
 ```sh
 git clone https://github.com/plumbnote/plumbscout.git

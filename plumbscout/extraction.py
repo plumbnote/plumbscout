@@ -373,6 +373,7 @@ class Extractor:
                       prefix: str) -> List[Dict[str, Any]]:
         field_names = list(self.config.schema.keys())
         records: List[Dict[str, Any]] = []
+        bad_rows: List[ValidationError] = []
         first_data_row = True
 
         for row_no, row_cells in enumerate(rows, start=1):
@@ -406,12 +407,17 @@ class Extractor:
                     value = self._validate_field(field_name, field_type, cell_text)
                 except ValidationError as exc:
                     exc.message = f"{prefix}Row {row_no}: {exc.message}"
-                    raise
+                    bad_rows.append(exc)
+                    record = None
+                    break
                 if isinstance(value, tuple):  # price with a currency symbol or code
                     value, currency = value
                     if currency and f"{field_name}_currency" not in self.config.schema:
                         record[f"{field_name}_currency"] = currency
                 record[field_name] = value
+            if record is None:  # one unreadable value ("POA") skips that row, not the table
+                self._unreadable(f"{bad_rows[-1].message}; row skipped")
+                continue
 
             # Required fields presence
             for req in self.config.required_fields:
@@ -450,6 +456,9 @@ class Extractor:
             record["_unique_key"] = unique_key
             records.append(record)
 
+        # Unreadable rows must be a minority; otherwise the layout changed or this is not the catalogue.
+        if bad_rows and len(bad_rows) >= len(records):
+            raise bad_rows[0]
         if not records:
             raise ValidationError("table", "", "No product rows found in HTML table")
         return records

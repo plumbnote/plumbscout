@@ -283,6 +283,7 @@ class PlumbScoutMainWindow(QMainWindow):
 
         # A demo history of its own: sample scans must never mix with a real supplier's history.
         demo_dir = Path(tempfile.gettempdir()) / "plumbscout-demo"
+        self.history_panel.legacy_candidates = []  # sample data: never offer to import old history
         self.apply_config(PlumbScoutConfig.from_dict({**DEMO_CONFIG, "history_dir": str(demo_dir / "history")}))
         html = catalogue_html("Sample supplier price list", LAST_WEEK)
         demo_html = demo_dir / "supplier-price-list.html"

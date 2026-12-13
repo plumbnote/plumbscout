@@ -77,6 +77,38 @@ def smoke_test_executable(
     return False, f"Executable failed smoke test (code {rc}): {detail}"
 
 
+def smoke_test_agent_commands(command: Sequence[str], *, timeout: float = 60.0) -> tuple[bool, str]:
+    """Check `<exe> skill path` prints the bundled SKILL.md and `<exe> mcp` answers `initialize`.
+
+    ``command`` is the executable plus any leading arguments (``[sys.executable, "-m", "plumbscout"]``
+    runs the same check against the source tree).
+    """
+    import json
+
+    run = {"capture_output": True, "timeout": timeout, "check": False}
+    try:
+        skill = subprocess.run([*command, "skill", "path"], **run)
+        skill_file = Path(skill.stdout.decode("utf-8", errors="replace").strip())
+        # A one-file exe unpacks to a temporary folder that is gone once it exits, so check the path's shape.
+        if skill.returncode != 0 or skill_file.parts[-3:] != ("plumbscout", "skill", "SKILL.md"):
+            return False, f"'skill path' failed (code {skill.returncode}): {skill.stdout!r} {skill.stderr!r}"
+        request = {"jsonrpc": "2.0", "id": 1, "method": "initialize",
+                   "params": {"protocolVersion": "2025-06-18", "capabilities": {},
+                              "clientInfo": {"name": "smoke", "version": "0"}}}
+        mcp = subprocess.run([*command, "mcp"], input=(json.dumps(request) + "\n").encode(), **run)
+    except subprocess.TimeoutExpired:
+        return False, f"agent command timed out after {timeout:.1f}s"
+    lines = mcp.stdout.decode("utf-8", errors="replace").splitlines()
+    try:
+        reply = json.loads(lines[0])
+        name = reply["result"]["serverInfo"]["name"]
+    except (IndexError, ValueError, KeyError, TypeError):
+        return False, f"'mcp' gave no initialize reply (code {mcp.returncode}): {mcp.stdout!r} {mcp.stderr!r}"
+    if mcp.returncode != 0 or name != "plumbscout":
+        return False, f"'mcp' replied as {name!r} with code {mcp.returncode}"
+    return True, f"'skill path' found {skill_file}; 'mcp' answered initialize."
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Smoke test a built PlumbScout executable.")
     parser.add_argument("exe", type=Path, help="Path to PlumbScout.exe")
@@ -88,6 +120,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
     ok, message = smoke_test_executable(args.exe, timeout=args.timeout)
+    if ok:
+        agent_ok, agent_message = smoke_test_agent_commands([str(args.exe)], timeout=args.timeout)
+        ok, message = agent_ok, f"{message}\n{agent_message}"
     stream = sys.stdout if ok else sys.stderr
     print(message, file=stream)
     return 0 if ok else 1
