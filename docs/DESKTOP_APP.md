@@ -18,11 +18,21 @@ plumbscout guide --list
 plumbscout guide schema
 ```
 
+## First run and the demo
+
+The Guide opens once, the first time you start the app; after that, `?`, F1 or the Guide button
+opens it. **Run demo comparison** (Schema page, File menu, or the empty Price diff page) scans
+two bundled sample price lists, this week's and next week's, and shows the diff: price rises and
+drops, a removed and a new product, and the alert rules they trip. Demo data lives in its own
+workspace (`plumbscout-demo` in the temp folder) with a banner saying so; **Leave demo**, opening
+your own HTML file or loading a config brings your own history folder back. The status bar shows
+"AI: not needed" unless PlumbCenter has an active AI provider: PlumbScout works without AI.
+
 ## The four screens
 
 | Screen | What you do there |
 |---|---|
-| 1. Schema | Load a saved page (Open HTML file) or the demo (Load Demo), Inspect table, map columns to fields (Add field), pick a Column Layout, check with Run extraction preview, Save config JSON |
+| 1. Schema | Load a saved page (Open HTML file) or the demo (Load demo, or Run demo comparison to see a real price diff with alerts), Inspect table, map columns to fields (Add field), pick a Column Layout, check with Run extraction preview, Save config JSON |
 | 2. Scanner | Set the source path or URL, the allowlist and pacing; Dry-run preview; Scan & save snapshot; Auto-scan every N minutes |
 | 3. Price diff | Counts, the colour-coded change table, alert rules (Max rise, Max drop, Max removed), exports |
 | 4. History | Every snapshot; Compare selected; Export JSON or CSV; Copy old history here |

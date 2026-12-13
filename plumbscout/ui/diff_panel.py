@@ -72,8 +72,9 @@ class DiffPanelWidget(QWidget):
         root.setSpacing(12)
         self.empty_state = EmptyState(
             "list-checks", "No comparison yet",
-            "Scan a catalogue twice, or pick two snapshots on the History page, to see what changed.",
-            icon_color=theme.current_tokens().text_muted, parent=self)
+            "Scan a catalogue twice, or pick two snapshots on the History page, to see what changed. "
+            "New here? Run the demo comparison on sample price lists.",
+            action_text="Run demo comparison", icon_color=theme.current_tokens().text_muted, parent=self)
         root.addWidget(self.empty_state, 1)
         self.content = QWidget(self)
         body = QVBoxLayout(self.content)

@@ -5,6 +5,23 @@ All notable changes to PlumbScout are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **Run demo comparison** (Schema page, File menu, command palette, and the empty Price diff
+  page): scans this week's and next week's bundled sample price lists, so a first-time user sees
+  a real diff, with a price rise, a drop, a removed and a new product, and the alert rules they trip.
+- The Guide opens once on first run.
+
+### Changed
+
+- Demo data stays in a labelled demo workspace. **Leave demo**, opening your own HTML file or
+  loading a config restores your own history folder and alert rules; before, the demo's temp
+  folder stayed the History folder for the rest of the session.
+- The status bar says "AI: not needed" instead of "PlumbCenter: No active provider" when no
+  PlumbCenter provider is active.
+
 ## [1.3.0] - 2026-12-13
 
 ### Added

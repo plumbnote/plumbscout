@@ -405,6 +405,10 @@ def get_provider(
     return _match_provider(providers, name, enabled_only=False)
 
 
+# PlumbScout needs no AI; without an active PlumbCenter provider the status bar says so plainly.
+NO_AI_LABEL = "AI: not needed"
+
+
 def sync_provider_summary(path: Optional[str | Path] = None) -> Dict[str, Any]:
     """Return a UI-safe summary of PlumbCenter provider sync state."""
     target = Path(path) if path is not None else default_providers_path()
@@ -418,6 +422,6 @@ def sync_provider_summary(path: Optional[str | Path] = None) -> Dict[str, Any]:
         "label": (
             f"PlumbCenter: {active.name} ({active.default_model})"
             if active is not None
-            else "PlumbCenter: No active provider"
+            else NO_AI_LABEL
         ),
     }
