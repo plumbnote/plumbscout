@@ -5,12 +5,11 @@ import json
 import os
 import sys
 import traceback
-from decimal import Decimal
 from pathlib import Path
 
 from . import __version__
 from .alerts import AlertRules, evaluate_diff_alerts
-from .config import PlumbScoutConfig, ConfigValidationError, config_to_dict, load_config, read_config_json
+from .config import PlumbScoutConfig, ConfigValidationError, config_to_dict, legacy_history_candidates, load_config, read_config_json
 from .diff_service import (
     compute_detailed_diff,
     export_diff_text,
@@ -19,10 +18,10 @@ from .diff_service import (
     run_scan_workflow,
     save_scan,
 )
-from .extraction import Extractor, ValidationError
+from .extraction import ValidationError
 from .retrieval import Retriever, RetrievalError, RetrievalPolicyError, redact_url
 from .scheduler import write_report
-from .snapshot import SnapshotHistory, compare_records, copy_history, decimal_str, find_legacy_history, has_snapshots
+from .snapshot import SnapshotHistory, copy_history, find_legacy_history, has_snapshots
 
 
 DEFAULT_CONFIG = {
@@ -64,116 +63,73 @@ def _fetch_failure(exc: RetrievalError, url: str = "") -> str:
 
 def _fail(message: str, code: int = EXIT_USAGE) -> int:
     """Print one error line with the suite prefix (the same one argparse uses) and return ``code``."""
-    print(f"plumbscout: error: {message.removeprefix('Error: ')}", file=sys.stderr)
+    print(f"plumbscout: error: {message}", file=sys.stderr)
     return code
 
 
+def _default_config() -> dict:
+    """The flat, loader-compatible configuration that `plumbscout init` prints."""
+    return config_to_dict(PlumbScoutConfig.from_dict(dict(DEFAULT_CONFIG)))
+
+
 def _cmd_init(args) -> int:
-    """Print a flat, loader-compatible configuration JSON."""
-    cfg = PlumbScoutConfig.from_dict(dict(DEFAULT_CONFIG))
-    print(json.dumps(config_to_dict(cfg), indent=2))
+    print(json.dumps(_default_config(), indent=2))
     return 0
 
 
-def _render_default_config() -> str:
-    """Return the `plumbscout init` config JSON as a string."""
-    from contextlib import redirect_stdout
-    from io import StringIO
-
-    buf = StringIO()
-    with redirect_stdout(buf):
-        _cmd_init(None)
-    return buf.getvalue()
+def _fixture_records(path: Path) -> "tuple[PlumbScoutConfig, list]":
+    """Config and ``{unique_key, data}`` records of a fixture JSON with a 'table' key."""
+    if not path.exists():
+        raise FileNotFoundError(f"fixture file not found: {path}")
+    data = read_config_json(path)
+    cfg = PlumbScoutConfig.from_dict(data)
+    if not data.get("table"):
+        raise ValueError("no 'table' field in fixture")
+    return cfg, extract_for_snapshot(data["table"], cfg)
 
 
 def _cmd_extract(args) -> int:
-    if not args.fixture.exists():
-        return _fail(f"Error: fixture file not found: {args.fixture}")
     try:
-        data = read_config_json(args.fixture)
-        cfg = PlumbScoutConfig.from_dict(data)
-        extractor = Extractor(cfg.extraction)
-        table_html = data.get("table", "")
-        if not table_html:
-            return _fail("Error: no 'table' field in fixture")
-        records = extractor.extract_table(table_html)
-        # Convert Decimal to canonical string and strip internal keys
-        public_records = []
-        for rec in records:
-            public = {}
-            for k, v in rec.items():
-                if k.startswith('_'):
-                    continue
-                if isinstance(v, Decimal):
-                    v = decimal_str(v)
-                public[k] = v
-            public_records.append(public)
-        print(json.dumps(public_records, indent=2))
-        return 0
-    except (ValueError, ValidationError, ConfigValidationError, json.JSONDecodeError) as e:
+        _cfg, records = _fixture_records(args.fixture)
+    except FileNotFoundError as e:
+        return _fail(str(e))
+    except (ValueError, ValidationError, ConfigValidationError) as e:
         return _fail(f"Extraction failed: {e}")
+    print(json.dumps([r["data"] for r in records], indent=2))
+    return 0
+
+
+def _previous_records(args, cfg: PlumbScoutConfig) -> list:
+    """Records of --previous (a snapshot object or a plain list), else of the latest snapshot."""
+    if args.previous is None:
+        return (SnapshotHistory(cfg.snapshot).latest_snapshot() or {}).get("records", [])
+    if not args.previous.exists():
+        raise FileNotFoundError(f"previous snapshot not found: {args.previous}")
+    data = read_config_json(args.previous)
+    records = data.get("records") if isinstance(data, dict) and "records" in data else data
+    if not isinstance(records, list):
+        raise ValueError("unsupported previous snapshot format "
+                         "(expected a list of records or an object with 'records')")
+    if not all(isinstance(r, dict) and isinstance(r.get("data", {}), dict) for r in records):
+        raise ValueError("previous snapshot records must be objects with 'unique_key' and 'data'")
+    return records
 
 
 def _cmd_compare(args) -> int:
-    if not args.fixture.exists():
-        return _fail(f"Error: fixture file not found: {args.fixture}")
     try:
-        data = read_config_json(args.fixture)
-        cfg = PlumbScoutConfig.from_dict(data)
-        extractor = Extractor(cfg.extraction)
-        table_html = data.get("table", "")
-        if not table_html:
-            return _fail("Error: no 'table' field in fixture")
-        records = extractor.extract_table(table_html)
-
-        # Determine previous records: prefer latest snapshot unless --previous given
-        previous_records = []
-        if args.previous:
-            prev_path = Path(args.previous)
-            if not prev_path.exists():
-                return _fail(f"Error: previous snapshot not found: {prev_path}")
-            prev_data = read_config_json(prev_path)
-            # Accept either a native snapshot object {id, records} or a plain list
-            if isinstance(prev_data, dict) and "records" in prev_data:
-                prev_list = prev_data.get("records", [])
-            elif isinstance(prev_data, list):
-                prev_list = prev_data
-            else:
-                return _fail("Error: unsupported previous snapshot format "
-                             "(expected a list of records or an object with 'records')")
-            if not isinstance(prev_list, list) or not all(
-                isinstance(rec, dict) and isinstance(rec.get("data", {}), dict) for rec in prev_list
-            ):
-                return _fail("Error: previous snapshot records must be objects with 'unique_key' and 'data'")
-            for rec in prev_list:
-                previous_records.append({
-                    "unique_key": rec.get("unique_key", ""),
-                    "data": {k: (decimal_str(v) if isinstance(v, Decimal) else v)
-                             for k, v in rec.get("data", {}).items()
-                             if not k.startswith("_")},
-                })
-        elif not previous_records:
-            history = SnapshotHistory(cfg.snapshot)
-            latest = history.latest_snapshot()
-            if latest:
-                for rec in latest.get("records", []):
-                    previous_records.append({
-                        "unique_key": rec.get("unique_key", ""),
-                        "data": {k: (decimal_str(v) if isinstance(v, Decimal) else v)
-                                 for k, v in rec.get("data", {}).items()
-                                 if not k.startswith("_")},
-                    })
-
-        report = compare_records(
-            [{"unique_key": r.get("_unique_key", ""), "data": {k: v for k, v in r.items() if k != "_unique_key"}}
-             for r in records],
-            previous_records,
-            cfg.extraction.price_fields,
-        )
-        print(json.dumps(report, indent=2))
-        return 0
-    except (ValueError, ValidationError, ConfigValidationError, json.JSONDecodeError) as e:
+        cfg, records = _fixture_records(args.fixture)
+        previous = [{"unique_key": r.get("unique_key", ""),
+                     "data": {k: v for k, v in r.get("data", {}).items() if not k.startswith("_")}}
+                    for r in _previous_records(args, cfg)]
+    except FileNotFoundError as e:
+        return _fail(str(e))
+    except (ValueError, ValidationError, ConfigValidationError) as e:
         return _fail(f"Comparison failed: {e}")
+    diff = compute_detailed_diff(records, previous, cfg.extraction.price_fields)
+    report = {k: diff[k] for k in ("added", "changed", "removed")}
+    report["counts"] = {k: diff["counts"][k] for k in ("added", "changed", "removed")}
+    print(json.dumps(report, indent=2))
+    return 0
 
 
 def _cmd_history(args) -> int:
@@ -192,10 +148,10 @@ def _cmd_history(args) -> int:
 
 def _cmd_cache(args) -> int:
     if not args.clear:
-        return _fail("Error: nothing to do; use 'plumbscout cache --clear [--config F]'")
+        return _fail("nothing to do; use 'plumbscout cache --clear [--config F]'")
     cfg = _config_from_args(args)
     if cfg.retrieval.cache_dir is None:
-        return _fail("Error: this config has no cache_dir")
+        return _fail(f'{args.config} has no cache_dir; add "cache_dir": ".cache" to use a cache')
     removed = Retriever(cfg.retrieval).clear_cache()
     print(f"Cache cleared ({removed} file(s) removed from {cfg.retrieval.cache_dir}).")
     return 0
@@ -208,7 +164,7 @@ def _print_alerts(violations) -> None:
 
 def _cmd_scan(args) -> int:
     """Scan local HTML or URL, compare against latest snapshot, persist new snapshot, export report."""
-    cfg = _config_from_args(args)
+    cfg = _config_from_args(args, scanning=True)
     rules = _alert_rules_from_args(args)
     try:
         # A manual scan reads the live page; the cache is only for --offline.
@@ -308,11 +264,11 @@ def _cmd_watch(args) -> int:
         interval = parse_interval(args.every)
         webhook = validate_webhook_url(args.webhook) if args.webhook else None
     except ValueError as e:
-        return _fail(f"Error: {e}")
+        return _fail(str(e))
     if args.max_runs is not None and args.max_runs < 1:
-        return _fail("Error: --max-runs must be >= 1")
+        return _fail("--max-runs must be >= 1")
 
-    cfg = _config_from_args(args)
+    cfg = _config_from_args(args, scanning=True)
     rules = _alert_rules_from_args(args)
     total_alerts = 0
     last_failure = None  # exception of the latest run, None when it worked
@@ -374,7 +330,7 @@ def _cmd_templates(args) -> int:
         tmpl = get_template(args.template_id)
         if tmpl is None:
             return _fail(f"Unknown template: {args.template_id}")
-        flat = json.loads(_render_default_config())
+        flat = _default_config()
         flat.update({
             "schema": dict(tmpl.schema),
             "required_fields": sorted(tmpl.required_fields),
@@ -404,29 +360,18 @@ def _add_alert_args(parser, stop_text: str = "Exit with status 1 when an alert r
     parser.add_argument("--fail-on-alert", action="store_true", help=stop_text)
 
 
-def _config_from_args(args) -> PlumbScoutConfig:
+def _config_from_args(args, scanning: bool = False) -> PlumbScoutConfig:
     if getattr(args, "config", None):
-        cfg = _load_config_from_file(args.config)
-        _warn_legacy_history(cfg, args.config)
+        cfg = load_config(args.config)
+        if scanning:  # only a scan or watch starts a new baseline
+            _warn_legacy_history(cfg, args.config)
         return cfg
     return PlumbScoutConfig.from_dict(dict(DEFAULT_CONFIG))
 
 
-def _legacy_history_candidates(config_path: Path) -> list:
-    """Where versions before 1.2.0 kept this config's history: its relative history_dir under the
-    working directory, or under the home folder (the desktop app's Start Menu shortcut starts there)."""
-    try:
-        raw = read_config_json(config_path).get("history_dir") or ".history"
-    except (OSError, ValueError, AttributeError):
-        raw = ".history"
-    if not isinstance(raw, str) or Path(raw).is_absolute():
-        return []  # an absolute folder did not move
-    return [Path(raw), Path.home() / raw]
-
-
 def _warn_legacy_history(cfg: PlumbScoutConfig, config_path: Path) -> None:
     """Before 1.2.0 a relative history_dir followed the working directory; say where the old history is."""
-    legacy = find_legacy_history(cfg.snapshot.history_dir, _legacy_history_candidates(config_path))
+    legacy = find_legacy_history(cfg.snapshot.history_dir, legacy_history_candidates(config_path))
     if legacy is not None:
         print(f"warning: no snapshots in {cfg.snapshot.history_dir}, but {legacy.resolve()} has snapshots, "
               "possibly from an older version, so this scan starts a new baseline. If they belong to this "
@@ -435,18 +380,18 @@ def _warn_legacy_history(cfg: PlumbScoutConfig, config_path: Path) -> None:
 
 def _cmd_import_history(args) -> int:
     """Copy (never move) an older history folder into the config's history folder."""
-    cfg = _load_config_from_file(args.config)
+    cfg = load_config(args.config)
     destination = cfg.snapshot.history_dir
-    source = args.source or find_legacy_history(destination, _legacy_history_candidates(args.config))
+    source = args.source or find_legacy_history(destination, legacy_history_candidates(args.config))
     if source is None:
         if has_snapshots(destination):
-            return _fail(f"Error: {destination} already has snapshots; nothing to import.")
-        return _fail(f"Error: no older history found for {args.config}. "
+            return _fail(f"{destination} already has snapshots; nothing to import.")
+        return _fail(f"no older history found for {args.config}. "
                      "Pass the old folder with --from PATH.")
     try:
         copied = copy_history(source, destination)
     except FileExistsError as exc:
-        return _fail(f"Error: {exc}. Import into an empty history folder, or keep the current one.")
+        return _fail(f"{exc}. Import into an empty history folder, or keep the current one.")
     print(f"Copied {copied} snapshot(s) from {Path(source).resolve()} to {destination}. "
           "The old folder was not changed; delete it yourself once scans look right.")
     return EXIT_OK
@@ -458,11 +403,6 @@ def _add_mass_removal_arg(parser) -> None:
         help="Accept a scan in which more than half of the known products disappeared "
              "(by default it is rejected as a broken extraction and nothing is saved)",
     )
-
-
-def _load_config_from_file(path: Path) -> PlumbScoutConfig:
-    """Load a config; errors reach main() and exit 2, never 1 (which means "alert fired")."""
-    return load_config(path)
 
 
 _EXAMPLES = """examples:
@@ -488,7 +428,7 @@ def main(argv=None) -> int:
     parser.add_argument("--version", action="version", version=f"plumbscout {__version__}")
     parser.add_argument("--debug", action="store_true",
                         help="Show the full traceback on errors (also PLUMB_DEBUG=1)")
-    subparsers = parser.add_subparsers(dest="command")
+    subparsers = parser.add_subparsers(dest="command", title="commands", metavar="<command>")
 
     init_parser = subparsers.add_parser("init", help="Initialize configuration defaults")
     init_parser.set_defaults(func=_cmd_init)
@@ -601,7 +541,7 @@ def main(argv=None) -> int:
         code = exit_code_for(e)
         known = isinstance(e, (RetrievalError, OSError)) or code == EXIT_USAGE
         detail = str(e) if known else f"unexpected {type(e).__name__}: {e} (run with --debug for details)"
-        return _fail(f"Error: {detail}", code)
+        return _fail(detail, code)
 
 
 

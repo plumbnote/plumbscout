@@ -62,3 +62,16 @@ def test_errors_use_the_suite_prefix(tmp_path, monkeypatch, capsys):
     lines = capsys.readouterr().err.strip().splitlines()
     assert lines and all(line.startswith("plumbscout: error: ") for line in lines), lines
     assert not any("Error: " in line for line in lines)
+
+
+def test_help_usage_is_one_short_line(capsys):
+    with pytest.raises(SystemExit):
+        cli.main(["--help"])
+    assert capsys.readouterr().out.splitlines()[0] == "usage: plumbscout [-h] [--version] [--debug] <command> ..."
+
+
+def test_cache_clear_without_cache_dir_says_how_to_fix_it(tmp_path, capsys):
+    config = tmp_path / "scout.json"
+    config.write_text("{}")
+    assert cli.main(["cache", "--clear", "--config", str(config)]) == 2
+    assert 'add "cache_dir": ".cache"' in capsys.readouterr().err

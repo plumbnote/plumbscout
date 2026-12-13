@@ -85,7 +85,8 @@ class SnapshotHistory:
     # ------------------------------------------------------------------
     # Atomic save
     # ------------------------------------------------------------------
-    def save_snapshot(self, records: List[Dict[str, Any]], skipped_rows: int = 0) -> str:
+    def save_snapshot(self, records: List[Dict[str, Any]], skipped_rows: int = 0,
+                      snap_id: Optional[str] = None) -> str:
         """Persist a snapshot atomically.
 
         Args:
@@ -95,7 +96,7 @@ class SnapshotHistory:
             The UUID of the created snapshot.
         """
         self._history_dir.mkdir(parents=True, exist_ok=True)
-        snap_id = str(uuid.uuid4())
+        snap_id = snap_id or str(uuid.uuid4())
         # Canonicalize records so Decimal values become strings before JSON serialization
         canonical_records = _canonical(records)
         # created_at orders history, so keep it strictly increasing: back-to-back saves can
@@ -294,70 +295,6 @@ class SnapshotHistory:
                 sanitized[k] = text
             writer.writerow(sanitized)
         return output.getvalue()
-
-    # ------------------------------------------------------------------
-    # Change detection
-    # ------------------------------------------------------------------
-    @staticmethod
-    def compare_records(current_records: List[Dict[str, Any]],
-                       previous_records: List[Dict[str, Any]],
-                       price_fields: Iterable[str] = ()) -> Dict[str, List]:
-        """Determine added, changed and removed records between two snapshot states.
-
-        Comparison is based on ``unique_key`` and uses canonical Decimal encoding
-        for all numeric field values, so Decimal('10.0') == Decimal('10.00').
-
-        Lists are sorted for determinism.
-
-        Returns a dict with keys ``added``, ``changed``, ``removed`` each a sorted list
-        of unique_key strings, and a ``counts`` dict.
-        """
-        prev_map: Dict[str, Any] = {}
-        for r in previous_records:
-            key = r.get("unique_key", "")
-            if key:
-                prev_map[key] = canonical_data(r.get("data", {}), price_fields)
-
-        curr_map: Dict[str, Any] = {}
-        for r in current_records:
-            key = r.get("unique_key", "")
-            if key:
-                curr_map[key] = canonical_data(r.get("data", {}), price_fields)
-
-        added = sorted([k for k in curr_map if k not in prev_map])
-        removed = sorted([k for k in prev_map if k not in curr_map])
-        changed = sorted([k for k in curr_map
-                          if k in prev_map and curr_map[k] != prev_map[k]])
-
-        return {
-            "added": added,
-            "changed": changed,
-            "removed": removed,
-            "counts": {
-                "added": len(added),
-                "changed": len(changed),
-                "removed": len(removed),
-            },
-        }
-
-
-def save_snapshot(records: List[Dict[str, Any]], config: SnapshotConfig) -> str:
-    """Convenience wrapper that creates a SnapshotHistory and saves a snapshot."""
-    history = SnapshotHistory(config)
-    return history.save_snapshot(records)
-
-
-def latest_snapshot(config: SnapshotConfig) -> Optional[Dict[str, Any]]:
-    """Convenience wrapper to retrieve the most recent snapshot."""
-    history = SnapshotHistory(config)
-    return history.latest_snapshot()
-
-
-def compare_records(current_records: List[Dict[str, Any]],
-                   previous_records: List[Dict[str, Any]],
-                   price_fields: Iterable[str] = ()) -> Dict[str, List]:
-    """Module‑level convenience for change detection."""
-    return SnapshotHistory.compare_records(current_records, previous_records, price_fields)
 
 
 # ----------------------------------------------------------------------

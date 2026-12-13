@@ -103,6 +103,14 @@ def test_3_unexpected_error_is_one_line_unless_debug(workdir, monkeypatch, capsy
     assert "Traceback" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("value, shown", [("yes", True), ("true", True), ("0", False), ("", False)])
+def test_plumb_debug_is_on_for_any_value_but_empty_or_0(workdir, monkeypatch, capsys, value, shown):
+    monkeypatch.setattr(cli, "_cmd_templates", lambda args: 1 / 0)
+    monkeypatch.setenv("PLUMB_DEBUG", value)
+    assert cli.main(["templates"]) == 3
+    assert ("Traceback" in capsys.readouterr().err) is shown
+
+
 def test_130_interrupted(workdir, monkeypatch):
     def interrupted(args):
         raise KeyboardInterrupt

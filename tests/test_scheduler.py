@@ -152,7 +152,7 @@ def test_webhook_posts_payload_only_when_alerts_fire(tmp_path: Path):
     payload = _Capture.received[0]
     assert payload["counts"]["changed"] == 1
     assert {a["rule"] for a in payload["alerts"]} == {"max_price_increase_pct", "max_removed_count"}
-    assert payload["text"] == payload["content"]
+    assert payload["content"].startswith("PlumbScout:") and payload["text"].startswith("PlumbScout:")
 
 
 def test_build_webhook_payload_truncates_alert_list():

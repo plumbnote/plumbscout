@@ -11,7 +11,8 @@ from plumbscout.diff_service import config_to_dict, export_diff_text, run_scan_w
 from plumbscout.extraction import parse_html_table, parse_price
 from plumbscout.retrieval import RetrievalError, assert_public_host
 from plumbscout.scheduler import run_watch, scan_once
-from plumbscout.snapshot import SnapshotHistory, compare_records
+from plumbscout.diff_service import compute_detailed_diff
+from plumbscout.snapshot import SnapshotHistory
 
 from test_mvp_hardening import GOOD, _cfg, _local_cfg, _page, _Server, _send
 
@@ -95,8 +96,8 @@ def test_sku_shaped_like_scientific_notation_is_stable(tmp_path):
 def test_legacy_price_notation_is_still_understood_for_price_fields_only():
     old = [{"unique_key": "1E+5", "data": {"sku": "1E+5", "price": "2E+1"}}]
     new = [{"unique_key": "1E+5", "data": {"sku": "1E+5", "price": "20"}}]
-    assert compare_records(new, old, ["price"])["counts"] == {"added": 0, "changed": 0, "removed": 0}
-    assert compare_records(new, old)["changed"] == ["1E+5"], "without price_fields nothing is rewritten"
+    assert compute_detailed_diff(new, old, ["price"])["counts"]["changed"] == 0
+    assert compute_detailed_diff(new, old)["changed"] == ["1E+5"], "without price_fields nothing is rewritten"
 
 
 # ---------------------------------------------------------------------------

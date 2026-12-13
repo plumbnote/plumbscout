@@ -121,4 +121,7 @@ def run_demo(out_dir: Path) -> int:
             return 3  # the bundled demo failed: an internal error, not the user's input
 
     print(f"\nOpen {out_dir / 'report.html'} to see the change report.")
+    print("Next, track your own supplier's price list:\n"
+          "  plumbscout templates named_catalogue > scout.json\n"
+          "  plumbscout scan your-price-list.html --config scout.json")
     return 0

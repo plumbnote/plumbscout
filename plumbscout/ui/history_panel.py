@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..config import PlumbScoutConfig, config_to_dict, create_default_config
+from ..config import PlumbScoutConfig, config_to_dict, create_default_config, legacy_history_candidates
 from ..diff_service import compare_snapshots_by_id
 from ..snapshot import SnapshotHistory, copy_history, find_legacy_history
 from .diff_panel import format_cell
@@ -35,8 +35,8 @@ class HistoryPanelWidget(QWidget):
         super().__init__(parent)
         self._config: PlumbScoutConfig = create_default_config()
         self._history_dir = self._config.snapshot.history_dir
-        # Before 1.2.0 the app kept ".history" in its start folder (home, from the Start Menu).
-        self.legacy_candidates: List[Path] = [Path.home() / ".history", Path.cwd() / ".history"]
+        # Where a version before 1.2.0 kept the history; the main window updates it per loaded config file.
+        self.legacy_candidates: List[Path] = legacy_history_candidates()
         self.legacy_source: Optional[Path] = None
         self._build_ui()
         self.refresh_history()

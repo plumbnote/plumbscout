@@ -179,3 +179,25 @@ def test_gui_shows_the_notice_and_copies_only_on_click(tmp_path, monkeypatch):
     assert panel.snapshots_table.rowCount() == 1
     assert panel.legacy_notice.isHidden()
     assert has_snapshots(tmp_path / "home" / ".history")
+
+
+def test_gui_looks_for_old_history_where_the_cli_does(tmp_path, monkeypatch):
+    """A config with history_dir "hist" kept its history in ./hist before 1.2.0, not ./.history."""
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path / "home"))
+    from plumbscout.gui import create_application, create_main_window
+
+    create_application(["plumbscout-test"])
+    _history(tmp_path / "hist", "10")
+    config = tmp_path / "cfg" / "scout.json"
+    config.parent.mkdir()
+    config.write_text(json.dumps({"history_dir": "hist"}))
+    for load in ("load_config_file", "schema_mapper"):
+        window = create_main_window()
+        if load == "load_config_file":
+            window.load_config_file(config)
+        else:
+            window.schema_mapper.load_config_from_file(str(config))
+        assert window.history_panel.legacy_source == Path("hist"), load
+        window.close()
