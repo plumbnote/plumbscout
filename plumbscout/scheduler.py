@@ -186,6 +186,7 @@ class WatchRun:
     snapshot_id: Optional[str] = None
     error: Optional[str] = None
     notified: bool = False
+    exception: Optional[BaseException] = field(default=None, repr=False, compare=False)  # why the scan failed
 
 
 def scan_once(
@@ -213,7 +214,7 @@ def scan_once(
             source, config, offline=offline, refresh=refresh, save=save, allow_mass_removal=allow_mass_removal
         )
     except Exception as exc:  # noqa: BLE001 — a failed run must not kill the watch loop
-        return WatchRun(run=run, started_at=started, ok=False, error=str(exc))
+        return WatchRun(run=run, started_at=started, ok=False, error=str(exc), exception=exc)
 
     diff = result.get("diff") or {}
     # The first scan has nothing to compare against: every row is "added" and no rule should fire.

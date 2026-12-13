@@ -20,13 +20,16 @@ Prepared, not yet tagged or published.
   such rows.
 - **`scan` always fetches the live page**; use `--offline` to re-read the cache. `--refresh` is
   kept for compatibility and does nothing.
-- **Exit code `2` for every non-alert failure** (bad or unreadable config, failed fetch, broken
-  page); `1` only for a fired alert with `--fail-on-alert`. The GitHub Actions recipe branches on it.
+- **Exit codes follow the suite convention** (README, "Exit codes"): `1` only for a fired alert
+  with `--fail-on-alert`; `2` for usage, config and input errors (bad or missing config, missing
+  file, a page that is not a catalogue, a URL the allowlist refuses); `3` for network, I/O and
+  unexpected errors (site unreachable, report not writable, a failed bundled demo); `130` for
+  Ctrl+C, including stopping `watch` (it used to exit `0`). A bounded `watch --max-runs N` whose
+  last scan failed exits with that failure's code. Errors are one line on stderr; `--debug` or
+  `PLUMB_DEBUG=1` shows the traceback. The GitHub Actions recipe treats any non-`1` failure as a
+  failed scan.
 - If a config file is used and its history folder is empty but the working directory has an old
   `.history/`, `scan` and `watch` print a warning that says where the old snapshots are.
-- **Exit codes follow the table shared by all Plumb apps** (README, "Exit codes"). The only change
-  here: `plumbscout demo` exits `2` (was `1`) when the demo itself fails, so `1` always means that an
-  alert fired.
 - `history --json` exports a list of `{id, created_at, records}` instead of one flat record list.
 
 ### Added

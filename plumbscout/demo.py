@@ -118,7 +118,7 @@ def run_demo(out_dir: Path) -> int:
             print(f"   History untouched ({kept} snapshots); nothing was reported as removed.")
         else:  # the safety net is the point of this step
             print("   ERROR: a broken page was accepted as a catalogue.")
-            return 2  # the demo itself failed; 1 is reserved for "an alert fired"
+            return 3  # the bundled demo failed: an internal error, not the user's input
 
     print(f"\nOpen {out_dir / 'report.html'} to see the change report.")
     return 0

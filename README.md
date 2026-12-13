@@ -182,8 +182,10 @@ plumbscout watch https://supplier.example.com/prices --config scout.json \
 - If a scan fails (site down, layout changed), the webhook gets one "scan FAILED" message and
   one more when it works again, whatever `--notify-on` says. It is not repeated every interval.
   A webhook or report that cannot be written is logged and the watch keeps running.
-- `--fail-on-alert` stops and exits `1` when a rule fires. Use it in cron or CI. Any other
-  failure (bad config, unreachable site, broken page) exits `2`, so a script can tell them apart.
+- `--fail-on-alert` stops and exits `1` when a rule fires. Use it in cron or CI. A failure exits
+  `2` when you can fix it (bad config, a page that is not a catalogue) and `3` when the network or
+  disk failed, so a script can tell them apart (see [Exit codes](#exit-codes)). With `--max-runs`,
+  a watch whose last scan failed exits with that failure's code; Ctrl+C exits `130`.
 - `--report latest.md` rewrites a JSON, CSV, Markdown, HTML or plain-text report after every run.
 - `scan` and `watch` always fetch the live page. `scan --offline` re-reads the last cached copy
   instead (`--refresh` is still accepted and changes nothing).
@@ -206,8 +208,8 @@ Alert thresholds can live in your config so every run uses them:
 **Run it free on GitHub Actions:** copy
 [`examples/github-actions-price-watch.yml`](examples/github-actions-price-watch.yml) into your
 repo. It scans on a schedule, commits the snapshot history, and fails the run (so GitHub emails
-you) when a price alert fires. Exit code `1` (alert) and `2` (the scan itself failed) get different
-messages.
+you) when a price alert fires. Exit code `1` (alert) and any other non-zero code (the scan itself
+failed) get different messages.
 
 ## The desktop app
 
@@ -240,23 +242,26 @@ thread, so the UI never freezes on a slow supplier.
 | `plumbscout cache --clear [--config F]` | Delete PlumbScout cache entries (only its own SHA-256 files) |
 | `plumbscout gui` | Open the desktop app |
 
-Exit codes, the same in every Plumb app:
+### Exit codes
 
-| Code | Meaning |
-|---|---|
-| 0 | Success. |
-| 1 | The check ran and found something (a broken handoff, a rejected or unconfirmed repair, a failed gate). |
-| 2 | Could not do it: wrong command line, or bad, missing, empty or corrupt input, an unknown app, or the operation or fetch failed. |
-| 3 | PlumbGate only: the call is held for approval. |
-| 4 | PlumbGate only: the call is denied. |
-| 130 | Interrupted (Ctrl+C). |
+The same table in every Plumb app:
+
+| Code | Meaning | In PlumbScout |
+|---|---|---|
+| 0 | Success; nothing wrong found | The scan, diff or watch ran (alerts only change the code with `--fail-on-alert`) |
+| 1 | Ran fine, and the result is negative | An alert rule fired and `--fail-on-alert` was given (`scan`, `diff`, `watch`) |
+| 2 | Usage, configuration or input error | Bad flags, a missing or invalid config, a missing source file, a page that is not a catalogue, a URL the allowlist or `--offline` refuses |
+| 3 | Runtime or environment error | The site is unreachable or returned an error, a report cannot be written, the bundled demo failed, an unexpected internal error |
+| 130 | Interrupted | Ctrl+C, including stopping `watch` |
+
+Errors print one line to stderr, never a traceback. Add `--debug` (`plumbscout --debug scan ...`)
+or set `PLUMB_DEBUG=1` to see the traceback.
 
 Alert flags on `scan` and `watch`: `--max-rise PCT`, `--max-drop PCT`, `--max-removed N`,
 `--max-added N` (`0` disables a rule). A currency change or a price that disappears always raises
 an alert, and so does a scan in which more than half of the known products (when there are at
 least 5) change price at once
-(often a currency or VAT switch on the supplier's side). Exit codes: `0` OK, `1` alert fired with
-`--fail-on-alert`, `2` usage, config or input error (including a scan that failed).
+(often a currency or VAT switch on the supplier's side). See [Exit codes](#exit-codes).
 
 <details>
 <summary>Full config reference</summary>
@@ -328,6 +333,7 @@ optional variables change its behaviour:
 | Variable | Used by | Purpose |
 |---|---|---|
 | `QT_QPA_PLATFORM=offscreen` | desktop app, tests | Run Qt without a display (CI, servers) |
+| `PLUMB_DEBUG=1` | CLI | Print the full traceback on errors (same as `--debug`) |
 | `PLUMBNOTE_HOME` | desktop app | Folder holding shared PlumbCenter `providers.json` / `settings.json` (default `~/.plumbnote`) |
 | `PLUMBSCOUT_REF`, `PLUMBSCOUT_METHOD`, `PLUMBSCOUT_INSTALL_DIR`, `PLUMBSCOUT_BIN_DIR`, `PLUMBSCOUT_INSTALL_DRY_RUN` | installers | Pin a tag, force `pipx`/`uv`/`venv`, choose folders, dry-run |
 

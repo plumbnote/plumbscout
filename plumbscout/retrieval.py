@@ -23,8 +23,12 @@ logger = logging.getLogger(__name__)
 
 
 class RetrievalError(Exception):
-    """Raised when page retrieval fails."""
+    """Raised when page retrieval fails (network, server or I/O: CLI exit code 3)."""
     pass
+
+
+class RetrievalPolicyError(RetrievalError):
+    """The config or flags refuse the fetch (allowlist, protocol, private host, --offline): exit code 2."""
 
 
 def redact_url(url: str) -> str:
@@ -78,7 +82,7 @@ def assert_public_host(host: str, port: int = 443) -> None:
     for info in infos:
         address = ipaddress.ip_address(info[4][0].split("%")[0])
         if not all(candidate.is_global for candidate in _with_embedded_ipv4(address)):
-            raise RetrievalError(
+            raise RetrievalPolicyError(
                 f"Host {host} resolves to a non-public address ({address}); "
                 f"set \"allow_private_hosts\": true in the config to scan your own network"
             )
@@ -104,11 +108,11 @@ class _ValidatingRedirectHandler(HTTPRedirectHandler):
         domain = normalize_host(parsed.hostname or "")
         scheme = parsed.scheme.lower()
         if scheme not in ("http", "https"):
-            raise RetrievalError(f"Unsupported protocol for redirect: {scheme}")
+            raise RetrievalPolicyError(f"Unsupported protocol for redirect: {scheme}")
         if scheme == "http" and urlparse(getattr(req, "full_url", "")).scheme.lower() == "https":
             raise RetrievalError(f"Refused redirect from https to plain http: {redact_url(newurl)}")
         if not domain or domain not in self.allowlist:
-            raise RetrievalError(f"Redirect to non-allowed domain: {domain}")
+            raise RetrievalPolicyError(f"Redirect to non-allowed domain: {domain}")
         self._retriever._check_host(parsed)
 
         self._redirect_count += 1
@@ -177,13 +181,13 @@ class Retriever:
 
         # Protocol validation
         if scheme not in ("http", "https"):
-            raise RetrievalError(f"Unsupported protocol: {scheme}")
+            raise RetrievalPolicyError(f"Unsupported protocol: {scheme}")
 
         # Allowlist check (empty allowlist denies network)
         if not self._allowlist:
-            raise RetrievalError("Empty allowlist denies network access")
+            raise RetrievalPolicyError("Empty allowlist denies network access")
         if domain not in self._allowlist:
-            raise RetrievalError(
+            raise RetrievalPolicyError(
                 f"Domain not in allowlist: {domain} (allowlist: {', '.join(sorted(self._allowlist))}; "
                 f"subdomains such as www. must be listed separately)"
             )
@@ -198,9 +202,9 @@ class Retriever:
                     self.last_from_cache = True
                     return cached["content"]
                 else:
-                    raise RetrievalError("Offline mode and no cached content available")
+                    raise RetrievalPolicyError("Offline mode and no cached content available")
             else:
-                raise RetrievalError("Offline mode not supported (no local filesystem access)")
+                raise RetrievalPolicyError("Offline mode not supported (no local filesystem access)")
 
         # Cache hit unless refresh requested
         if not refresh:
