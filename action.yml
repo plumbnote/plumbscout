@@ -1,0 +1,158 @@
+name: PlumbScout price watch
+description: Compare a supplier price list with the last snapshot (or two price lists), report every price change, and fail on price alerts.
+author: Plumbnote
+branding:
+  icon: trending-up
+  color: yellow
+inputs:
+  command:
+    description: '"scan" (compare with the last snapshot in the config''s history_dir and save a new one) or "diff" (compare old and new; no history).'
+    required: false
+    default: scan
+  source:
+    description: For scan, the price list to read - an .html or .csv file in the repository, or an allowlisted https:// URL.
+    required: false
+    default: ''
+  old:
+    description: For diff, the older price list (file or allowlisted URL).
+    required: false
+    default: ''
+  new:
+    description: For diff, the newer price list (file or allowlisted URL).
+    required: false
+    default: ''
+  config:
+    description: PlumbScout config JSON (column mapping, allowlist, history_dir, alerts). Empty uses the defaults (sku in column 0, price in column 1).
+    required: false
+    default: ''
+  args:
+    description: Extra arguments for the command, such as "--max-rise 5 --max-removed 1" or "--allow-mass-removal".
+    required: false
+    default: ''
+  out:
+    description: Folder for report.html, report.json, report.md, junit.xml and output.txt.
+    required: false
+    default: plumbscout-report
+  fail-on-alert:
+    description: Fail the step when an alert rule fires (PlumbScout's --fail-on-alert, exit 1). Set to false to only report.
+    required: false
+    default: 'true'
+  summary:
+    description: Add the alerts and the change table to the job summary.
+    required: false
+    default: 'true'
+  comment:
+    description: 'Post or update one results comment on the pull request: "auto" (pull request events only), "true" or "false". Needs pull-requests: write.'
+    required: false
+    default: auto
+  github-token:
+    description: Token used for the pull request comment.
+    required: false
+    default: ${{ github.token }}
+  upload:
+    description: Upload the report folder as a workflow artifact.
+    required: false
+    default: 'true'
+  artifact-name:
+    description: Name of the uploaded artifact (also tells several PlumbScout comments on one pull request apart).
+    required: false
+    default: plumbscout-report
+  package:
+    description: What pip installs. Default plumbscout from PyPI; pin with e.g. "plumbscout==1.3.0", or "." to test a checkout.
+    required: false
+    default: plumbscout
+outputs:
+  alert:
+    description: '"true" when an alert rule fired.'
+    value: ${{ steps.run.outputs.alert }}
+  exit-code:
+    description: 0 no alert, 1 alert, 2 usage/config/input error, 3 network or runtime error.
+    value: ${{ steps.run.outputs.exit-code }}
+  report-dir:
+    description: Folder with the reports.
+    value: ${{ inputs.out }}
+runs:
+  using: composite
+  steps:
+    - name: Install PlumbScout
+      shell: bash
+      env:
+        PS_PACKAGE: ${{ inputs.package }}
+      run: |
+        python=$(command -v python3 || command -v python) || { echo "::error title=PlumbScout::Python 3.11+ is required; add actions/setup-python before this step."; exit 2; }
+        "$python" -m venv "$RUNNER_TEMP/plumbscout-venv"
+        bin="$RUNNER_TEMP/plumbscout-venv/bin"; [ -d "$bin" ] || bin="$RUNNER_TEMP/plumbscout-venv/Scripts"
+        "$bin/python" -m pip install --quiet --disable-pip-version-check "$PS_PACKAGE"
+        if ! "$bin/plumbscout" guide --list > /dev/null 2>&1; then
+          echo "::error title=PlumbScout::$("$bin/plumbscout" --version) has no JUnit or multi-format reports; this action needs the release after 1.2.0 (or package: git+https://github.com/plumbnote/plumbscout@main)."
+          exit 2
+        fi
+        echo "PS_BIN=$bin" >> "$GITHUB_ENV"
+        "$bin/plumbscout" --version
+    - name: Run PlumbScout
+      id: run
+      shell: bash
+      env:
+        PS_COMMAND: ${{ inputs.command }}
+        PS_SOURCE: ${{ inputs.source }}
+        PS_OLD: ${{ inputs.old }}
+        PS_NEW: ${{ inputs.new }}
+        PS_CONFIG: ${{ inputs.config }}
+        PS_ARGS: ${{ inputs.args }}
+        PS_OUT: ${{ inputs.out }}
+        PLUMBSCOUT_NO_UPDATE_CHECK: '1'
+      run: |
+        case "$PS_COMMAND" in
+          scan) [ -n "$PS_SOURCE" ] || { echo "::error title=PlumbScout::scan needs the source input"; exit 2; }; args=(scan "$PS_SOURCE") ;;
+          diff) [ -n "$PS_OLD" ] && [ -n "$PS_NEW" ] || { echo "::error title=PlumbScout::diff needs the old and new inputs"; exit 2; }; args=(diff "$PS_OLD" "$PS_NEW") ;;
+          *) echo "::error title=PlumbScout::command must be scan or diff, not '$PS_COMMAND'"; exit 2 ;;
+        esac
+        [ -n "$PS_CONFIG" ] && args+=(--config "$PS_CONFIG")
+        mkdir -p "$PS_OUT"
+        for report in report.html report.json report.md junit.xml; do args+=(--report "$PS_OUT/$report"); done
+        # shellcheck disable=SC2206 # extra arguments are split on spaces on purpose
+        set -f; extra=($PS_ARGS); set +f
+        set +e
+        "$PS_BIN/plumbscout" "${args[@]}" "${extra[@]}" --fail-on-alert > "$PS_OUT/output.txt" 2>&1
+        code=$?
+        set -e
+        cat "$PS_OUT/output.txt"
+        echo "exit-code=$code" >> "$GITHUB_OUTPUT"
+        if [ "$code" -eq 1 ]; then echo "alert=true" >> "$GITHUB_OUTPUT"; else echo "alert=false" >> "$GITHUB_OUTPUT"; fi
+        {
+          if [ "$code" -eq 0 ]; then echo "### PlumbScout: no price alert"
+          elif [ "$code" -eq 1 ]; then echo "### PlumbScout: price alert"
+          else echo "### PlumbScout: the $PS_COMMAND failed (exit $code), nothing was saved"; fi
+          echo
+          grep -E '^(ALERT|plumbscout: error|warning:)' "$PS_OUT/output.txt" | sed 's/^/- /' || true
+          echo
+          if [ -f "$PS_OUT/report.md" ]; then sed '1s/^# /#### /' "$PS_OUT/report.md"; fi
+        } > "$PS_OUT/summary.md"
+        if [ "$code" -eq 1 ]; then echo "::warning title=PlumbScout::A price alert fired. See the job summary or the $PS_OUT artifact."; fi
+        if [ "$code" -ge 2 ]; then echo "::error title=PlumbScout::The $PS_COMMAND failed with exit code $code; see the log above."; fi
+        exit 0
+    - name: Write the job summary
+      if: always() && inputs.summary == 'true' && steps.run.outputs.exit-code != ''
+      shell: bash
+      env:
+        PS_OUT: ${{ inputs.out }}
+      run: cat "$PS_OUT/summary.md" >> "$GITHUB_STEP_SUMMARY"
+    - name: Comment on the pull request
+      if: always() && steps.run.outputs.exit-code != '' && (inputs.comment == 'true' || (inputs.comment == 'auto' && (github.event_name == 'pull_request' || github.event_name == 'pull_request_target')))
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+        PS_OUT: ${{ inputs.out }}
+        PS_KEY: ${{ inputs.artifact-name }}
+      run: '"$PS_BIN/python" "$GITHUB_ACTION_PATH/scripts/action_comment.py" "$PS_OUT/summary.md" "$PS_KEY"'
+    - name: Upload the reports
+      if: always() && inputs.upload == 'true'
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+      with:
+        name: ${{ inputs.artifact-name }}
+        path: ${{ inputs.out }}
+        if-no-files-found: ignore
+    - name: Fail on an alert or a failed run
+      if: steps.run.outputs.exit-code >= 2 || (steps.run.outputs.exit-code == '1' && inputs.fail-on-alert == 'true')
+      shell: bash
+      run: exit ${{ steps.run.outputs.exit-code }}

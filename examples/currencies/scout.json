@@ -1,0 +1,8 @@
+{
+  "schema": {"sku": "str", "name": "str", "price": "decimal"},
+  "required_fields": ["sku", "price"],
+  "price_fields": ["price"],
+  "unique_key_fields": ["sku"],
+  "column_indexes": {"sku": 0, "name": 1, "price": 2},
+  "decimal_separator": ","
+}
