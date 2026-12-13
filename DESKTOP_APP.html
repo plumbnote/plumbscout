@@ -20,6 +20,14 @@ to the screen it explains; Back and Next step through it. The same tours are in 
 <pre><code class="language-sh">plumbscout guide --list
 plumbscout guide schema
 </code></pre>
+<h2 id="first-run-and-the-demo">First run and the demo</h2>
+<p>The Guide opens once, the first time you start the app; after that, <code>?</code>, F1 or the Guide button
+opens it. <strong>Run demo comparison</strong> (Schema page, File menu, or the empty Price diff page) scans
+two bundled sample price lists, this week's and next week's, and shows the diff: price rises and
+drops, a removed and a new product, and the alert rules they trip. Demo data lives in its own
+workspace (<code>plumbscout-demo</code> in the temp folder) with a banner saying so; <strong>Leave demo</strong>, opening
+your own HTML file or loading a config brings your own history folder back. The status bar shows
+"AI: not needed" unless PlumbCenter has an active AI provider: PlumbScout works without AI.</p>
 <h2 id="the-four-screens">The four screens</h2>
 <table>
 <thead>
@@ -31,7 +39,7 @@ plumbscout guide schema
 <tbody>
 <tr>
 <td>1. Schema</td>
-<td>Load a saved page (Open HTML file) or the demo (Load Demo), Inspect table, map columns to fields (Add field), pick a Column Layout, check with Run extraction preview, Save config JSON</td>
+<td>Load a saved page (Open HTML file) or the demo (Load demo, or Run demo comparison to see a real price diff with alerts), Inspect table, map columns to fields (Add field), pick a Column Layout, check with Run extraction preview, Save config JSON</td>
 </tr>
 <tr>
 <td>2. Scanner</td>
