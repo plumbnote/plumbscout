@@ -28,7 +28,10 @@ TOURS: Tuple[Tour, ...] = (
              "snapshot of it, and tells you what was added, removed or changed since the last snapshot. "
              "Alert rules flag big price rises, drops and delistings."),
         Step("Try it with sample data",
-             "File > Load demo catalogue loads two sample supplier lists. Nothing goes over the network.",
+             "Click Run demo comparison on the Schema page (or File > Run demo comparison): PlumbScout "
+             "scans this week's and next week's sample price lists and shows a price rise, a drop, a "
+             "removed and a new product, with the alerts they trip. Demo data stays in its own "
+             "workspace; Leave demo brings your own history folder back. Nothing goes over the network.",
              "plumbscout demo"),
         Step("The four screens",
              "1. Schema maps the table's columns to fields. 2. Scanner reads a list and saves a snapshot. "

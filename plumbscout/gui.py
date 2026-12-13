@@ -77,6 +77,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     window.show()
     if not smoke_test:
         window.start_update_check()  # background thread; off via Help menu or PLUMBSCOUT_NO_UPDATE_CHECK
+        QTimer.singleShot(0, window.open_guide_on_first_run)  # once per user, after the window paints
 
     if smoke_test:
         def _finish_smoke() -> None:

@@ -70,6 +70,7 @@ class SchemaMapperWidget(QWidget):
     fullConfigLoaded = Signal(object, str)  # config, file path
     htmlLoaded = Signal(str)
     demoRequested = Signal()  # the main window owns the one demo loader
+    demoComparisonRequested = Signal()
 
     _TYPE_OPTIONS = ("str", "int", "float", "decimal")
     _SCHEMA_HEADERS = (
@@ -102,11 +103,14 @@ class SchemaMapperWidget(QWidget):
         btn_row = QHBoxLayout()
         self.btn_load_html = QPushButton("Open HTML file", self)
         self.btn_load_demo = QPushButton("Load demo", self)
+        self.btn_demo_compare = QPushButton("Run demo comparison", self)
+        self.btn_demo_compare.setToolTip("Scan this week's and next week's sample price lists and show what changed.")
         self.btn_templates = QPushButton("Column layouts…", self)
         self.btn_load_config = QPushButton("Load config JSON", self)
         self.btn_save_config = QPushButton("Save config JSON", self)
         btn_row.addWidget(self.btn_load_html)
         btn_row.addWidget(self.btn_load_demo)
+        btn_row.addWidget(self.btn_demo_compare)
         btn_row.addWidget(self.btn_templates)
         btn_row.addWidget(self.btn_load_config)
         btn_row.addWidget(self.btn_save_config)
@@ -195,6 +199,7 @@ class SchemaMapperWidget(QWidget):
 
         self.btn_load_html.clicked.connect(self._on_load_html_clicked)
         self.btn_load_demo.clicked.connect(self.demoRequested.emit)
+        self.btn_demo_compare.clicked.connect(self.demoComparisonRequested.emit)
         self.decimal_combo.currentIndexChanged.connect(self._emit_config_changed)
         self.btn_templates.clicked.connect(self._on_open_template_gallery)
         self.btn_load_config.clicked.connect(self._on_load_config_clicked)

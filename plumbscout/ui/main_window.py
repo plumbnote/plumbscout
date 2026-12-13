@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import json
+import shutil
+import tempfile
 import threading
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from PySide6.QtCore import QByteArray, QSettings, Qt, Signal
+from plumbnote_common.qt.widgets import Banner
 from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import (
     QApplication,
@@ -28,7 +31,7 @@ from PySide6.QtWidgets import (
 from .. import __version__
 from ..alerts import AlertRules
 from ..config import ConfigValidationError, PlumbScoutConfig, config_to_dict, create_default_config, legacy_history_candidates, load_config
-from ..providers import load_theme_preference, sync_provider_summary
+from ..providers import NO_AI_LABEL, load_theme_preference, sync_provider_summary
 from .command_palette import CommandEntry, CommandPaletteDialog
 from .diff_panel import DiffPanelWidget
 from .guide_dialog import GuideDialog
@@ -55,6 +58,7 @@ class PlumbScoutMainWindow(QMainWindow):
         ("History", "History", "Every saved snapshot. Pick two to compare them.", "scroll-text"),
     )
     SETTING_UPDATE_CHECK = "updates/check_on_startup"
+    SETTING_GUIDE_SHOWN = "guide/shown_on_first_run"
 
     #: Result of the background update check (a message for the status bar), delivered on the UI thread.
     updateChecked = Signal(str)
@@ -75,6 +79,8 @@ class PlumbScoutMainWindow(QMainWindow):
         self._settings_path = settings_path
         self._current_theme: str = "dark"
         self._theme_mode: str = "dark"
+        # The user's own config and alert rules while the demo workspace is open; None outside it.
+        self._pre_demo: Optional[tuple] = None
 
         self.setWindowTitle(f"PlumbScout {__version__} — Supplier Catalogue Diff & Scanner")
         self.resize(1240, 820)
@@ -105,6 +111,14 @@ class PlumbScoutMainWindow(QMainWindow):
         column.setContentsMargins(0, 0, 0, 0)
         column.setSpacing(0)
         column.addWidget(self._build_page_header(content))
+        banner_box = QWidget(content)
+        banner_layout = QVBoxLayout(banner_box)
+        banner_layout.setContentsMargins(24, 12, 24, 0)
+        self.demo_banner = Banner("info", "", "Leave demo", banner_box)
+        self.demo_banner.action_clicked.connect(self.leave_demo)
+        banner_layout.addWidget(self.demo_banner)
+        self.demo_banner.hide()
+        column.addWidget(banner_box)
 
         self.tabs = QTabWidget(content)
         self.tabs.setDocumentMode(True)
@@ -133,6 +147,8 @@ class PlumbScoutMainWindow(QMainWindow):
         self._status_label = QLabel("Ready. Load a catalogue or run a scan.", self)
         status_bar.addWidget(self._status_label, 1)
         self._provider_label = QLabel("", self)
+        self._provider_label.setToolTip(
+            "PlumbScout works without AI. An AI provider set as active in PlumbCenter shows here.")
         status_bar.addPermanentWidget(self._provider_label)
         self._version_label = QLabel(f"PlumbScout {__version__}", self)
         status_bar.addPermanentWidget(self._version_label)
@@ -277,6 +293,12 @@ class PlumbScoutMainWindow(QMainWindow):
         self.action_load_demo = QAction("Load &Demo Fixture", self)
         self.action_load_demo.triggered.connect(self.load_demo_example)
         file_menu.addAction(self.action_load_demo)
+        self.action_demo_compare = QAction("Run demo &comparison", self)
+        self.action_demo_compare.triggered.connect(self.run_demo_comparison)
+        file_menu.addAction(self.action_demo_compare)
+        self.action_leave_demo = QAction("Leave demo", self)
+        self.action_leave_demo.triggered.connect(self.leave_demo)
+        file_menu.addAction(self.action_leave_demo)
 
         file_menu.addSeparator()
 
@@ -358,6 +380,8 @@ class PlumbScoutMainWindow(QMainWindow):
         self.schema_mapper.configChanged.connect(self._on_schema_config_changed)
         self.schema_mapper.fullConfigLoaded.connect(self._apply_config_file)
         self.schema_mapper.demoRequested.connect(self.load_demo_example)
+        self.schema_mapper.demoComparisonRequested.connect(self.run_demo_comparison)
+        self.diff_panel.empty_state.action_clicked.connect(self.run_demo_comparison)
         self.scanner_panel.scanCompleted.connect(self._on_scan_completed)
         self.scanner_panel.scanFailed.connect(lambda message: self.set_status(f"Scan failed: {message}"))
         self.history_panel.compareRequested.connect(self._on_history_compare_requested)
@@ -419,21 +443,58 @@ class PlumbScoutMainWindow(QMainWindow):
         return cfg
 
     def _apply_config_file(self, cfg: PlumbScoutConfig, path: str) -> None:
+        if self._pre_demo is not None:  # the loaded config brings its own history folder
+            self._pre_demo = None
+            self.demo_banner.hide()
         self.history_panel.legacy_candidates = legacy_history_candidates(path)  # same search as the CLI
         if self.apply_config(cfg):
             self.set_status(f"Loaded configuration: {Path(path).name}")
 
-    def load_demo_example(self) -> None:
-        """Load the demo catalogue and its config (generated from the package, so pip installs have it)."""
-        import tempfile
+    @staticmethod
+    def demo_dir() -> Path:
+        """The demo workspace: sample pages and a snapshot history of their own, never the user's."""
+        return Path(tempfile.gettempdir()) / "plumbscout-demo"
 
-        from ..demo import DEMO_CONFIG, LAST_WEEK, catalogue_html
+    def is_demo_active(self) -> bool:
+        return self._pre_demo is not None
 
-        # A demo history of its own: sample scans must never mix with a real supplier's history.
-        demo_dir = Path(tempfile.gettempdir()) / "plumbscout-demo"
+    def _enter_demo(self) -> Path:
+        from ..demo import DEMO_CONFIG  # imported on use: the demo is not on the startup path
+
+        if self._pre_demo is None:  # keep the user's own setup, restored by leave_demo()
+            try:
+                own = self._build_merged_config()
+            except Exception:  # noqa: BLE001 - a half-edited schema: keep the last applied config
+                own = self._config
+            self._pre_demo = (own, self.diff_panel.get_alert_rules())
+        demo_dir = self.demo_dir()
         self.history_panel.legacy_candidates = []  # sample data: never offer to import old history
         self.apply_config(PlumbScoutConfig.from_dict({**DEMO_CONFIG, "history_dir": str(demo_dir / "history")}))
-        html = catalogue_html("Sample supplier price list", LAST_WEEK)
+        self.demo_banner.show_message(
+            "info", f"Demo workspace: sample data, saved apart from your own history (in {demo_dir}).",
+            "Leave demo")
+        return demo_dir
+
+    def leave_demo(self) -> bool:
+        """Close the demo workspace: the user's own config, history folder and alert rules come back."""
+        if self._pre_demo is None:
+            return False
+        config, rules = self._pre_demo
+        self._pre_demo = None
+        self.demo_banner.hide()
+        self.apply_config(config)
+        self.diff_panel.set_alert_rules(rules)
+        self.diff_panel.set_diff_result({})
+        self.scanner_panel.set_source("")
+        self.set_status(f"Left the demo. Snapshots are saved in {config.snapshot.history_dir} again.")
+        return True
+
+    def load_demo_example(self) -> None:
+        """Load the demo catalogue and its config (generated from the package, so pip installs have it)."""
+        from ..demo import LAST_WEEK, catalogue_html
+
+        demo_dir = self._enter_demo()
+        html = catalogue_html("Sample supplier price list (this week)", LAST_WEEK)
         demo_html = demo_dir / "supplier-price-list.html"
         try:
             demo_html.parent.mkdir(parents=True, exist_ok=True)
@@ -443,7 +504,37 @@ class PlumbScoutMainWindow(QMainWindow):
             pass  # the preview below still works; only the scanner source stays empty
         self.schema_mapper.load_html_text(html)
         self.schema_mapper.run_preview()
-        self.set_status("Loaded demo catalogue (sample data).")
+        self.set_status("Loaded the demo catalogue (sample data). Run demo comparison shows next week's changes.")
+
+    def run_demo_comparison(self) -> Optional[Dict[str, Any]]:
+        """Scan this week's sample list, then next week's, and show the diff with its alerts.
+
+        Next week has a price rise, a drop, a removed and a new product, so a first-time user sees
+        what PlumbScout is for. Both scans go to the demo workspace's own history.
+        """
+        from ..demo import THIS_WEEK, catalogue_html
+        from ..diff_service import run_scan_workflow
+
+        self.load_demo_example()
+        demo_dir = self.demo_dir()
+        shutil.rmtree(demo_dir / "history", ignore_errors=True)  # every run starts from the same baseline
+        next_week = demo_dir / "supplier-price-list-next-week.html"
+        try:
+            next_week.write_text(catalogue_html("Sample supplier price list (next week)", THIS_WEEK), encoding="utf-8")
+            cfg = self._build_merged_config()
+            run_scan_workflow(str(demo_dir / "supplier-price-list.html"), cfg)
+            result = run_scan_workflow(str(next_week), cfg)
+        except Exception as exc:  # noqa: BLE001 - shown to the user; the demo must not crash the app
+            self.set_status(f"Demo comparison failed: {exc}")
+            return None
+        self.scanner_panel.set_source(str(next_week))
+        self._on_scan_completed(result)
+        counts = result["diff"].get("counts", {})
+        alerts = self.diff_panel.current_alerts()
+        self.set_status(
+            f"Demo comparison: {counts.get('changed', 0)} changed, {counts.get('removed', 0)} removed, "
+            f"{counts.get('added', 0)} added; {len(alerts)} alert(s). Leave demo returns to your own history.")
+        return result
 
     def set_status(self, message: str) -> None:
         """Update the bottom status bar text."""
@@ -460,14 +551,14 @@ class PlumbScoutMainWindow(QMainWindow):
                 "found": False,
                 "enabled_ids": [],
                 "active": None,
-                "label": "PlumbCenter: Unavailable",
+                "label": NO_AI_LABEL,
             }
         self._on_providers_updated(summary)
         return summary
 
     def _on_providers_updated(self, summary: Dict[str, Any]) -> None:
         self._provider_summary = summary
-        self._provider_label.setText(summary.get("label", "PlumbCenter: Unavailable"))
+        self._provider_label.setText(summary.get("label", NO_AI_LABEL))
 
     def apply_theme_mode(self, mode: str) -> str:
         """Apply 'dark', 'light', or 'system' theme to the active QApplication."""
@@ -576,6 +667,9 @@ class PlumbScoutMainWindow(QMainWindow):
             CommandEntry("schema.undo", "Undo Schema Edit", "Edit", "Ctrl+Z", self.schema_mapper.undo),
             CommandEntry("schema.redo", "Redo Schema Edit", "Edit", "Ctrl+Y", self.schema_mapper.redo),
             CommandEntry("file.demo", "Load Demo Catalogue Fixture", "File", "", self.load_demo_example),
+            CommandEntry("file.demo_compare", "Run demo comparison (sample price changes)", "File", "",
+                         self.run_demo_comparison),
+            CommandEntry("file.leave_demo", "Leave demo", "File", "", self.leave_demo),
             CommandEntry("file.open_html", "Open HTML catalogue...", "File", "Ctrl+O", self._on_open_html_dialog),
             CommandEntry("scan.run", "Run scan & save snapshot", "Scan", "Ctrl+R", self._on_toolbar_scan),
             CommandEntry(
@@ -706,6 +800,7 @@ class PlumbScoutMainWindow(QMainWindow):
             self, "Open HTML catalogue", "", "HTML Files (*.html *.htm);;All Files (*)"
         )
         if path:
+            self.leave_demo()  # a real catalogue: back to the user's own history folder
             self.schema_mapper.load_html_file(path)
             self.scanner_panel.set_source(path)
             self.tabs.setCurrentIndex(self.TAB_SCHEMA)
@@ -733,6 +828,15 @@ class PlumbScoutMainWindow(QMainWindow):
                 self.set_status(f"Saved configuration: {Path(path).name}")
             except Exception as exc:
                 QMessageBox.warning(self, "Save Failed", str(exc))
+
+    def open_guide_on_first_run(self) -> bool:
+        """Open the Guide the first time the app starts for this user; later starts leave it closed."""
+        stored = self._settings.value(self.SETTING_GUIDE_SHOWN, False)
+        if stored is True or str(stored).lower() == "true":
+            return False
+        self._settings.setValue(self.SETTING_GUIDE_SHOWN, True)
+        self.open_guide()
+        return True
 
     def open_guide(self) -> GuideDialog:
         """Open (or bring back) the guided tours; a tour switches to the screen it explains."""

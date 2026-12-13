@@ -8,6 +8,7 @@ from typing import Any, Dict, Optional
 from PySide6.QtCore import QFileSystemWatcher, QObject, QTimer, Signal
 
 from ..providers import (
+    NO_AI_LABEL,
     default_providers_path,
     default_settings_path,
     load_theme_preference,
@@ -79,7 +80,7 @@ class PlumbnoteSyncWatcher(QObject):
                 "found": False,
                 "enabled_ids": [],
                 "active": None,
-                "label": "PlumbCenter: Unavailable",
+                "label": NO_AI_LABEL,
             }
         if force or summary != self._last_providers_summary:
             self._last_providers_summary = summary
