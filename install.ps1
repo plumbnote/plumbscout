@@ -4,7 +4,7 @@
 #
 # Installs with pipx when available, then uv, then a private venv under
 # %LOCALAPPDATA%\PlumbScout. No admin rights, no downloaded binary execution.
-# Overrides: -Ref (tag or branch; default v1.2.0, e.g. main), -Source, -Method (auto|pipx|uv|venv),
+# Overrides: -Ref (tag or branch; default v1.3.0, e.g. main), -Source, -Method (auto|pipx|uv|venv),
 # -InstallDir, -BinDir, -NoPathUpdate, -NoShortcut, -DryRun. Matching PLUMBSCOUT_* environment
 # variables work too, which is handy with `irm | iex`.
 [CmdletBinding()]
@@ -23,7 +23,7 @@ param(
 $ErrorActionPreference = 'Stop'
 if ($env:PLUMBSCOUT_INSTALL_DRY_RUN -eq '1') { $DryRun = $true }
 $Repo = if ($env:PLUMBSCOUT_REPO) { $env:PLUMBSCOUT_REPO } else { 'plumbnote/plumbscout' }
-if (-not $Ref) { $Ref = 'v1.2.0' }
+if (-not $Ref) { $Ref = 'v1.3.0' }
 if (-not $Method) { $Method = 'auto' }
 $AssetUrl = if ($env:PLUMBSCOUT_ARCHIVE_URL) {
     $env:PLUMBSCOUT_ARCHIVE_URL

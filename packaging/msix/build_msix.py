@@ -1,6 +1,6 @@
 """Wrap the PyInstaller PlumbScout.exe into an unsigned .msix for Microsoft Store submission.
 
-    python packaging/msix/build_msix.py --exe dist/PlumbScout.exe --version 1.2.0 --out dist-msix/PlumbScout.msix
+    python packaging/msix/build_msix.py --exe dist/PlumbScout.exe --version 1.3.0 --out dist-msix/PlumbScout.msix
 
 Identity values come from MSIX_IDENTITY_NAME, MSIX_PUBLISHER and MSIX_PUBLISHER_DISPLAY_NAME
 (set them to the values Partner Center shows after the app name is reserved; see
@@ -29,7 +29,7 @@ LOGOS = {"StoreLogo.png": 50, "Square44x44Logo.png": 44, "Square150x150Logo.png"
 
 
 def render_manifest(version: str, env=os.environ) -> str:
-    """The AppxManifest.xml text for app ``version`` (``1.2.0`` becomes ``1.2.0.0``)."""
+    """The AppxManifest.xml text for app ``version`` (``1.3.0`` becomes ``1.3.0.0``)."""
     def value(key: str) -> str:
         return escape(env.get(key) or DEFAULTS[key], {'"': "&quot;"})
 
@@ -62,7 +62,7 @@ def find_makeappx() -> str:
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--exe", type=Path, required=True, help="The built PlumbScout .exe")
-    parser.add_argument("--version", required=True, help="App version, e.g. 1.2.0")
+    parser.add_argument("--version", required=True, help="App version, e.g. 1.3.0")
     parser.add_argument("--out", type=Path, required=True, help="The .msix to write")
     args = parser.parse_args(argv)
     with tempfile.TemporaryDirectory() as tmp:

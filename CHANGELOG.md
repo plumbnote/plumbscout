@@ -5,7 +5,7 @@ All notable changes to PlumbScout are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.3.0] - 2026-12-13
 
 ### Added
 
@@ -43,10 +43,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `docs/UI_AUDIT.md` and `docs/PERFORMANCE_AUDIT.md`.
 - The README FAQ moved to `docs/TROUBLESHOOTING.md`.
 - The GitHub Actions recipe moved to `examples/github-action/price-watch.yml` and uses the Action.
+- The one-line installers install the `v1.3.0` release by default.
 
-## [1.2.0] - Unreleased
+### Fixed
 
-Prepared, not yet tagged or published.
+- **Start Menu shortcut on every install method.** `install.ps1` now adds the per-user PlumbScout
+  Start Menu shortcut for pipx and uv installs too, not only the private virtualenv, so Windows
+  search finds the app. The app icon ships in the package (`plumbscout/assets/plumbscout.ico`), so
+  the shortcut shows it. `-NoShortcut` still skips it.
+
+## [1.2.0] - 2026-12-13
 
 ### Upgrade notes
 
@@ -317,5 +323,6 @@ Prepared, not yet tagged or published.
 - CLI commands: `init`, `extract`, `compare`, `history`, `cache`, and `scan`.
 - Automated pytest suite and MIT License.
 
+[1.3.0]: https://github.com/plumbnote/plumbscout/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/plumbnote/plumbscout/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/plumbnote/plumbscout/releases/tag/v1.1.0

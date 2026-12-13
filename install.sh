@@ -5,14 +5,14 @@
 #
 # Installs PlumbScout with pipx when available, then uv, then a private venv.
 # It never uses sudo, never edits your shell startup files, and never executes
-# a downloaded binary. Overrides: PLUMBSCOUT_REF (tag or branch; default v1.2.0, e.g. main),
+# a downloaded binary. Overrides: PLUMBSCOUT_REF (tag or branch; default v1.3.0, e.g. main),
 # PLUMBSCOUT_PYTHON, PLUMBSCOUT_INSTALL_DIR, PLUMBSCOUT_BIN_DIR,
 # PLUMBSCOUT_SOURCE, PLUMBSCOUT_ARCHIVE_URL, PLUMBSCOUT_METHOD
 # (auto|pipx|uv|venv). PLUMBSCOUT_INSTALL_DRY_RUN=1 prints the plan only.
 set -eu
 
 REPO="${PLUMBSCOUT_REPO:-plumbnote/plumbscout}"
-REF="${PLUMBSCOUT_REF:-v1.2.0}"
+REF="${PLUMBSCOUT_REF:-v1.3.0}"
 ASSET_URL="${PLUMBSCOUT_ARCHIVE_URL:-https://github.com/${REPO}/archive/${REF}.tar.gz}"
 SOURCE="${PLUMBSCOUT_SOURCE:-}"
 DRY_RUN="${PLUMBSCOUT_INSTALL_DRY_RUN:-0}"
