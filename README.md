@@ -17,10 +17,10 @@ macOS / Linux:
 curl -fsSL https://raw.githubusercontent.com/plumbnote/plumbscout/main/install.sh | sh
 ```
 
-Or with pipx (any OS, Python 3.10+):
+Or with pipx (any OS, Python 3.11+):
 
 ```sh
-pipx install "plumbscout @ https://github.com/plumbnote/plumbscout/archive/main.tar.gz"
+pipx install "plumbscout @ https://github.com/plumbnote/plumbscout/archive/v1.2.0.tar.gz"
 ```
 
 ## First run
@@ -96,7 +96,7 @@ there is no Grok CLI to set up.
 
 [![CI](https://github.com/plumbnote/plumbscout/actions/workflows/ci.yml/badge.svg)](https://github.com/plumbnote/plumbscout/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/plumbnote/plumbscout?color=DBCF77&label=release)](https://github.com/plumbnote/plumbscout/releases/latest)
-![Python](https://img.shields.io/badge/python-3.10%E2%80%933.13-3776AB?logo=python&logoColor=white)
+![Python](https://img.shields.io/badge/python-3.11%E2%80%933.13-3776AB?logo=python&logoColor=white)
 ![Qt](https://img.shields.io/badge/native-PySide6%20%2F%20Qt%206-41CD52?logo=qt&logoColor=white)
 ![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-555)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
@@ -141,7 +141,8 @@ supplier catalogues: plumbing, electrical, hardware, parts, B2B distribution.
   any webhook**. The desktop app has an auto-scan timer with tray notifications.
 - 🕓 **Snapshot history.** Every scan that finds a change is saved as an atomic, UUID-named
   snapshot (identical re-scans are not stored again). Browse, inspect, compare any two, and export
-  the full history. The newest 200 snapshots are kept by default (`keep_snapshots`).
+  the full history. History is never deleted automatically: set `keep_snapshots` (or `--keep N`)
+  to keep only the newest N.
 - ⌨️ **Keyboard-first.** `Ctrl+K` command palette, `Ctrl+R` scan, `Ctrl+Z / Ctrl+Y` undo/redo,
   dark/light themes, remembered layout.
 - 📦 **Ships everywhere.** One-line installers, `pipx`/`uv` friendly, and a standalone Windows
@@ -153,8 +154,8 @@ supplier catalogues: plumbing, electrical, hardware, parts, B2B distribution.
 <summary>Other ways to install, and installer options</summary>
 
 ```sh
-# uv (pin a release by replacing main with a tag, e.g. v1.1.0)
-uv tool install "plumbscout @ https://github.com/plumbnote/plumbscout/archive/main.tar.gz"
+# uv (use main instead of v1.2.0 for the development version)
+uv tool install "plumbscout @ https://github.com/plumbnote/plumbscout/archive/v1.2.0.tar.gz"
 
 # From source (for development)
 git clone https://github.com/plumbnote/plumbscout.git
@@ -164,7 +165,7 @@ cd plumbscout && pip install -e ".[dev]"
 **No Python?** Download `PlumbScout.exe` from the
 [latest release](https://github.com/plumbnote/plumbscout/releases/latest) and run it.
 
-Installer options: `PLUMBSCOUT_REF=v1.1.0` pins a tag, `PLUMBSCOUT_INSTALL_DRY_RUN=1` prints
+Installer options: the installers install the v1.2.0 release; `PLUMBSCOUT_REF=main` (or another tag) changes that, `PLUMBSCOUT_INSTALL_DRY_RUN=1` prints
 the plan without changing anything. PowerShell also accepts `-Ref`, `-NoShortcut`,
 `-NoPathUpdate` and `-DryRun` when you run the script from a file.
 
@@ -276,8 +277,8 @@ thread, so the UI never freezes on a slow supplier.
 | Command | What it does |
 |---|---|
 | `plumbscout demo [--out DIR]` | Offline demo on bundled sample catalogues: diff, alerts, reports |
-| `plumbscout scan SOURCE [--config F] [--report F] [--fail-on-alert]` | Scan a file or allowlisted URL, diff it against the last snapshot, save a new one |
-| `plumbscout diff OLD NEW [--config F] [--report F]` | Compare two catalogue pages directly; snapshot history is not read or written |
+| `plumbscout scan SOURCE [--config F] [--report F] [--fail-on-alert] [--keep N]` | Scan an `.html`/`.csv` file or allowlisted URL, diff it against the last snapshot, save a new one |
+| `plumbscout diff OLD NEW [--config F] [--report F]` | Compare two catalogue pages or `.csv` files directly; snapshot history is not read or written |
 | `plumbscout watch SOURCE --every 6h [--webhook URL] [--max-runs N]` | Scheduled scans with alerts and notifications |
 | `plumbscout templates [ID]` | List built-in layouts, or print one as a ready config |
 | `plumbscout import-history --config F [--from DIR]` | Copy snapshots from the pre-1.2.0 history location next to the config (never moves or deletes; refuses if the destination already has snapshots) |
@@ -340,7 +341,7 @@ least 5) change price at once
   "pacing_delay": 1.0,
   "cache_dir": ".cache",
   "history_dir": ".history",
-  "keep_snapshots": 200,
+  "keep_snapshots": 0,
   "table_index": null,
   "timeout": 30,
   "max_response_bytes": 10485760,
@@ -355,8 +356,9 @@ least 5) change price at once
   are rounded half-up to two places.
 - Price cells may carry a known currency symbol or an ISO 4217 code: `€24.00`, `24,00 EUR`,
   `USD 1,299.50`. The currency is stored as `<field>_currency`; if it changes, the row is flagged
-  and no percentage is calculated across currencies. Any other text next to the number (`POA`,
-  `12.50 net`) is an error, not a guess.
+  and no percentage is calculated across currencies. Any other text in a price cell (`POA`,
+  `12.50 net`) is never guessed: that row is skipped with a warning and the rest of the table is
+  read. If half or more of the rows cannot be read, the scan fails (the layout probably changed).
 - **Number format.** Set `"decimal_separator": ","` or `"."` when you know the supplier's
   convention; the other character then only groups thousands and anything that contradicts it is
   an error. Without it PlumbScout infers per cell, and that guess has limits: with both `,` and
@@ -371,7 +373,9 @@ least 5) change price at once
   ran scans from another folder, PlumbScout warns and names both folders; run
   `plumbscout import-history --config F` to copy the old snapshots next to the config (or set an
   absolute path).
-- `keep_snapshots` (default 200) prunes the oldest snapshots after each save; `0` keeps all.
+- `keep_snapshots` (default `0`, keep every snapshot): when set to N, each save deletes the oldest
+  snapshots beyond the newest N. `scan --keep N` and `watch --keep N` override it for one run.
+  PlumbScout never deletes history unless you set one of these.
 - `table_index` (0-based, counting nested tables in document order) reads only that table.
 - Allowlist entries are normalised: case, a trailing dot, a pasted `https://` URL or path, and
   internationalised names (`bücher.example` = `xn--bcher-kva.example`) all match.

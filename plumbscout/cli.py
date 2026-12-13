@@ -365,8 +365,14 @@ def _config_from_args(args, scanning: bool = False) -> PlumbScoutConfig:
         cfg = load_config(args.config)
         if scanning:  # only a scan or watch starts a new baseline
             _warn_legacy_history(cfg, args.config)
-        return cfg
-    return PlumbScoutConfig.from_dict(dict(DEFAULT_CONFIG))
+    else:
+        cfg = PlumbScoutConfig.from_dict(dict(DEFAULT_CONFIG))
+    keep = getattr(args, "keep", None)
+    if keep is not None:
+        if keep < 0:
+            raise ValueError("--keep must be >= 0 (0 keeps every snapshot)")
+        cfg.snapshot.keep_snapshots = keep
+    return cfg
 
 
 def _warn_legacy_history(cfg: PlumbScoutConfig, config_path: Path) -> None:
@@ -395,6 +401,12 @@ def _cmd_import_history(args) -> int:
     print(f"Copied {copied} snapshot(s) from {Path(source).resolve()} to {destination}. "
           "The old folder was not changed; delete it yourself once scans look right.")
     return EXIT_OK
+
+
+def _add_keep_arg(parser) -> None:
+    parser.add_argument("--keep", type=int, metavar="N", default=None,
+                        help="Keep only the newest N snapshots and delete older ones "
+                             "(default: keep_snapshots from the config, which is 0 = keep all)")
 
 
 def _add_mass_removal_arg(parser) -> None:
@@ -467,20 +479,21 @@ def main(argv=None) -> int:
     cache_parser.set_defaults(func=_cmd_cache)
 
     scan_parser = subparsers.add_parser("scan", help="Scan local HTML or URL and update snapshot history")
-    scan_parser.add_argument("source", help="Path to HTML file or URL")
+    scan_parser.add_argument("source", help="HTML or .csv file, or allowlisted URL")
     scan_parser.add_argument("--config", type=Path, help="Path to configuration JSON file")
     scan_parser.add_argument("--offline", action="store_true", help="Use only cached content")
     scan_parser.add_argument("--refresh", action="store_true",
                              help="Accepted for compatibility: scan always fetches the live page unless --offline")
     _add_alert_args(scan_parser)
     _add_mass_removal_arg(scan_parser)
+    _add_keep_arg(scan_parser)
     scan_parser.set_defaults(func=_cmd_scan)
 
     diff_parser = subparsers.add_parser(
         "diff", help="Compare two catalogue pages (old, new) without touching snapshot history"
     )
-    diff_parser.add_argument("old", help="Older catalogue: HTML file or allowlisted URL")
-    diff_parser.add_argument("new", help="Newer catalogue: HTML file or allowlisted URL")
+    diff_parser.add_argument("old", help="Older catalogue: HTML or .csv file, or allowlisted URL")
+    diff_parser.add_argument("new", help="Newer catalogue: HTML or .csv file, or allowlisted URL")
     diff_parser.add_argument("--config", type=Path, help="Path to configuration JSON file")
     _add_alert_args(diff_parser)
     diff_parser.set_defaults(func=_cmd_diff)
@@ -495,7 +508,7 @@ def main(argv=None) -> int:
     watch_parser = subparsers.add_parser(
         "watch", help="Re-scan a source on a schedule and alert/notify on price changes"
     )
-    watch_parser.add_argument("source", help="Path to HTML file or allowlisted URL")
+    watch_parser.add_argument("source", help="HTML or .csv file, or allowlisted URL")
     watch_parser.add_argument("--config", type=Path, help="Path to configuration JSON file")
     watch_parser.add_argument("--every", default="1h", help="Interval: 30s, 15m, 6h, 1d (default: 1h)")
     watch_parser.add_argument("--max-runs", type=int, default=None, help="Stop after N scans (default: run forever)")
@@ -503,6 +516,7 @@ def main(argv=None) -> int:
     watch_parser.add_argument("--refresh", action="store_true",
                               help="Accepted for compatibility: watch always fetches the live page unless --offline")
     _add_mass_removal_arg(watch_parser)
+    _add_keep_arg(watch_parser)
     watch_parser.add_argument("--webhook", help="https:// webhook URL (Slack, Discord, or any JSON receiver)")
     watch_parser.add_argument(
         "--notify-on", choices=["alerts", "changes", "always"], default="alerts",

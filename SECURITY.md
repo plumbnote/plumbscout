@@ -2,21 +2,15 @@
 
 ## Supported Versions
 
-| Version | Supported |
-| ------- | --------- |
-| 1.x     | Yes       |
-| < 1.0   | No        |
+Only the latest release of PlumbScout receives security fixes.
 
 ## Reporting a Vulnerability
 
-If you discover a security vulnerability in PlumbScout, please report it privately via GitHub Security Advisories on the repository (`https://github.com/plumbnote/plumbscout/security/advisories/new`) rather than opening a public issue.
+Please report vulnerabilities privately through GitHub private vulnerability reporting:
+https://github.com/plumbnote/plumbscout/security/advisories/new
 
-Please include:
-- A clear description of the issue and affected component.
-- Steps to reproduce or a minimal proof of concept.
-- Any suggested mitigation or patch.
-
-We aim to acknowledge reports within 72 hours and provide a fix or mitigation plan promptly.
+Do not open a public issue. Include what is affected, steps to reproduce, and any fix you suggest.
+You will get a first reply within 7 days.
 
 ## Security Design Guarantees
 

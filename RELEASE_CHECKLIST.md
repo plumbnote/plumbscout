@@ -7,7 +7,7 @@ Use this checklist before tagging and publishing a PlumbScout release (`vX.Y.Z`)
   ```sh
   QT_QPA_PLATFORM=offscreen pytest tests/ -v
   ```
-- [ ] Confirm every GitHub Actions CI job passes (Linux/Windows/macOS, Python 3.10–3.13, installer jobs).
+- [ ] Confirm every GitHub Actions CI job passes (Linux/Windows/macOS, Python 3.11–3.13, installer jobs).
 - [ ] Confirm `plumbscout demo` exits 0, lists the price alerts, and rejects the "site down" page.
 
 ## 2. Installers

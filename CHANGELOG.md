@@ -11,6 +11,14 @@ Prepared, not yet tagged or published.
 
 ### Upgrade notes
 
+- **Python 3.11 or newer** is required (3.9 and 3.10 are end-of-life).
+- **Snapshot history is never deleted automatically.** `keep_snapshots` now defaults to `0`
+  (keep all); set it, or pass `scan --keep N` / `watch --keep N`, to keep only the newest N.
+- **One bad price no longer rejects the whole table.** A row whose price cannot be read (`POA`,
+  `12.50 net`) is skipped with a warning; the scan still fails if half or more of the rows are
+  unreadable. Such rows count towards the `rows_skipped` alert.
+- The one-line installers install the `v1.2.0` release by default (`PLUMBSCOUT_REF=main` for the
+  development version).
 - **Relative `history_dir` and `cache_dir` now follow the config file's folder**, not the working
   directory. If you ran scans from another folder, run `plumbscout import-history --config F` to
   copy that `.history/` next to the config (or move it yourself).
@@ -48,6 +56,12 @@ Prepared, not yet tagged or published.
   the real engine (extraction, snapshots, diff, alerts, reports) and shows a broken page being
   rejected. Replaces the old `demo/run.py`, which did not use the engine.
 - `plumbscout diff OLD NEW`: compare two catalogue pages directly without snapshot history.
+- `scan`, `diff` and `watch` read `.csv` price lists as well as HTML pages, like the MCP tools.
+- `scan --keep N` and `watch --keep N` keep only the newest N snapshots for that run.
+- The standalone `PlumbScout.exe` runs `PlumbScout.exe mcp` and `PlumbScout.exe skill path|install`,
+  so AI apps can use it without Python; `mcp setup` from the exe registers the exe itself.
+- Releases build an unsigned MSIX package for Microsoft Store submission (the Store signs it;
+  see `docs/MICROSOFT_STORE.md`), and a PyPI publish workflow using trusted publishing.
 - `plumbscout import-history --config F [--from DIR]`: copy snapshots from the pre-1.2.0 history
   location into the config's history folder. It never moves or deletes, and refuses if the
   destination already has snapshots. The desktop app's History tab has a matching
@@ -89,7 +103,7 @@ Prepared, not yet tagged or published.
 - Desktop diff table: a changed row shows only the fields that changed, with signed deltas
   (`+3.10`, `+14.22%`), so the price columns no longer scroll off screen.
 - Alert rules are not evaluated on the first scan of a `watch` (there is nothing to compare with).
-- Project links moved from `stepan4002` to the `plumbnote` GitHub organisation.
+- Project links now point to the `plumbnote` GitHub organisation.
 - `pyproject.toml` reads the version from `plumbscout/__init__.py`; the classifier is now
   `4 - Beta`.
 
@@ -152,8 +166,8 @@ Prepared, not yet tagged or published.
   errors naming the key) and invalid alert rules are no longer silently ignored.
 - Saving a config from the desktop app dropped the `alerts` block and any other keys it does not
   edit. Unknown keys are now kept.
-- Identical re-scans are no longer stored as new snapshots; history is pruned to the newest
-  `keep_snapshots` (default 200, `0` keeps all); the latest snapshot is found through a `LATEST`
+- Identical re-scans are no longer stored as new snapshots; history can be limited to the newest
+  `keep_snapshots` (default `0`, keep all); the latest snapshot is found through a `LATEST`
   pointer instead of reading every file.
 - Allowlist entries are normalised (case, trailing dot, pasted URL, internationalised names).
 - Slack and Discord messages escape `<`, `>`, `&` and `@`, and Discord payloads disable mentions,
@@ -171,6 +185,7 @@ Prepared, not yet tagged or published.
 - The price-missing alert formats the old price like the report (`6.90`, not `6.9`).
 - Section-heading detection for the `rows_skipped` alert no longer depends on message wording.
 - `datetime.utcnow()` (deprecated in Python 3.12) is no longer used.
+- Desktop app: loading the demo never offers to copy old history into the sample folder.
 - Desktop app: status colours meet WCAG AA contrast in both themes; shorter tab titles; the
   decimal separator can be set in the Schema Mapper; the demo uses the bundled sample catalogues.
 - `build.ps1` uses the project virtualenv, pins PyInstaller and leaves out unused Qt modules
@@ -182,8 +197,8 @@ Prepared, not yet tagged or published.
 
 ### Planned
 
-- PyPI release (`pipx install plumbscout`).
-- Signed Windows installer and macOS app bundle.
+- PyPI release (`pipx install plumbscout`) once the PyPI trusted publisher is set up.
+- Microsoft Store listing (signed by the Store) and a macOS app bundle.
 
 ## [1.1.0] - 2026-11-30
 
@@ -263,5 +278,5 @@ Prepared, not yet tagged or published.
 - CLI commands: `init`, `extract`, `compare`, `history`, `cache`, and `scan`.
 - Automated pytest suite and MIT License.
 
-[1.2.0]: https://github.com/plumbnote/plumbscout/compare/v1.1.0...HEAD
+[1.2.0]: https://github.com/plumbnote/plumbscout/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/plumbnote/plumbscout/releases/tag/v1.1.0

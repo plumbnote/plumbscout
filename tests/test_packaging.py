@@ -177,3 +177,43 @@ def test_release_docs_and_packaging_are_privacy_scrubbed():
         for pat in forbidden_patterns:
             match = pat.search(sanitized)
             assert match is None, f"Privacy leak in {path.name}: {match.group(0)}"
+
+
+def test_agent_command_smoke_check_passes_on_the_source_tree(monkeypatch):
+    """The same check CI runs on the built exe: `skill path` and an MCP `initialize` handshake."""
+    monkeypatch.setenv("PYTHONPATH", str(REPO_ROOT))
+    ok, msg = _load_smoke_module().smoke_test_agent_commands([sys.executable, "-m", "plumbscout"], timeout=60)
+    assert ok, msg
+
+
+def test_launcher_routes_agent_commands_to_the_cli(monkeypatch):
+    spec = importlib.util.spec_from_file_location("plumbscout_app", REPO_ROOT / "plumbscout_app.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    calls = []
+    monkeypatch.setattr("plumbscout.cli.main", lambda argv: calls.append(argv) or 0)
+    assert mod.main(["skill", "path"]) == 0
+    assert calls == [["skill", "path"]]
+
+
+def test_pyinstaller_bundle_includes_the_skill_file():
+    assert "plumbscout/skill/SKILL.md;plumbscout/skill" in (REPO_ROOT / "build.ps1").read_text(encoding="utf-8")
+
+
+def test_frozen_exe_registers_itself_without_python_module_args(monkeypatch):
+    from plumbscout import mcp
+
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", r"C:\Apps\PlumbScout.exe")
+    assert mcp.server_entry() == {"command": r"C:\Apps\PlumbScout.exe", "args": ["mcp"]}
+    assert mcp.instructions("codex") == r"codex mcp add plumbscout -- C:\Apps\PlumbScout.exe mcp"
+
+
+def test_one_file_exe_says_its_skill_path_is_temporary(monkeypatch, capsys):
+    from plumbscout import mcp
+
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", r"C:\Apps\PlumbScout.exe")
+    assert mcp.cmd_skill("path") == 0
+    out, err = capsys.readouterr()
+    assert out.strip() == str(mcp.SKILL_FILE) and "skill install" in err

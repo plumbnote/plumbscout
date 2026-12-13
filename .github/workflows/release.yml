@@ -72,6 +72,26 @@ jobs:
           path: dist/PlumbScout-v*-windows-x64.exe
           if-no-files-found: error
 
+      # Unsigned MSIX for Microsoft Store submission (the Store signs it): a workflow artifact,
+      # not a release asset, because an unsigned package cannot be installed. docs/MICROSOFT_STORE.md
+      - name: Package MSIX for the Microsoft Store
+        shell: pwsh
+        env:
+          MSIX_IDENTITY_NAME: ${{ vars.MSIX_IDENTITY_NAME }}
+          MSIX_PUBLISHER: ${{ vars.MSIX_PUBLISHER }}
+          MSIX_PUBLISHER_DISPLAY_NAME: ${{ vars.MSIX_PUBLISHER_DISPLAY_NAME }}
+        run: |
+          pip install pillow
+          $version = python -c "import plumbscout; print(plumbscout.__version__)"
+          python packaging/msix/build_msix.py --exe "dist\PlumbScout-v$version-windows-x64.exe" --version $version --out "msix\PlumbScout-v$version.msix"
+
+      - name: Upload MSIX artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: plumbscout-msix
+          path: msix/*.msix
+          if-no-files-found: error
+
   publish:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [build-python, build-windows]

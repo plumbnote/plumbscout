@@ -7,8 +7,6 @@ files; none fetches a URL, sends a webhook or writes to a snapshot history.
 from __future__ import annotations
 
 import contextlib
-import csv
-import html
 import io
 import json
 import os
@@ -21,7 +19,7 @@ from typing import Any, BinaryIO, Callable, Dict, List, Optional
 from . import __version__
 from .alerts import AlertRules, evaluate_diff_alerts
 from .config import PlumbScoutConfig, load_config
-from .diff_service import _extract, compute_detailed_diff, export_diff_text
+from .diff_service import _extract, compute_detailed_diff, csv_as_html_table, export_diff_text
 from .retrieval import decode_html
 from .snapshot import SnapshotHistory
 
@@ -57,12 +55,7 @@ def _config(value: Optional[str]) -> PlumbScoutConfig:
 def _read_table(path: Path) -> str:
     """HTML of a saved page, or a CSV turned into one HTML table so the same extractor reads both."""
     text, _guess = decode_html(path.read_bytes())
-    if path.suffix.lower() != ".csv":
-        return text
-    rows = csv.reader(io.StringIO(text.lstrip("﻿")))
-    body = "".join("<tr>" + "".join(f"<td>{html.escape(cell)}</td>" for cell in row) + "</tr>\n"
-                   for row in rows if row)
-    return f"<table>\n{body}</table>"
+    return csv_as_html_table(text) if path.suffix.lower() == ".csv" else text
 
 
 def _records(path: Path, cfg: PlumbScoutConfig) -> "tuple[list, list, list]":
@@ -279,8 +272,13 @@ class SetupError(Exception):
     """A client file PlumbScout will not touch; exit 2 with this one-line hint."""
 
 
+def _server_args() -> List[str]:
+    # The standalone PlumbScout.exe runs `mcp` itself; a Python install runs the module.
+    return ["mcp"] if getattr(sys, "frozen", False) else ["-m", MODULE, "mcp"]
+
+
 def server_entry() -> Dict[str, Any]:
-    return {"command": sys.executable, "args": ["-m", MODULE, "mcp"]}
+    return {"command": sys.executable, "args": _server_args()}
 
 
 def config_file(client: str) -> Optional[Path]:
@@ -302,7 +300,7 @@ def _command_line() -> str:
 
 def instructions(client: str) -> str:
     """What `mcp setup --client X --print` shows: the JSON to add, or the command to run."""
-    entry, cmd = server_entry(), f"{_command_line()} -m {MODULE} mcp"
+    entry, cmd = server_entry(), " ".join([_command_line(), *_server_args()])
     commands = {"claude-code": f"claude mcp add --scope user {APP} -- {cmd}",
                 "codex": f"codex mcp add {APP} -- {cmd}",
                 "opencode": f"opencode mcp add {APP} -- {cmd}"}
@@ -380,6 +378,9 @@ def cmd_mcp_setup(client: Optional[str], print_only: bool) -> int:
 def cmd_skill(action: str) -> int:
     if action == "path":
         print(SKILL_FILE)
+        if getattr(sys, "frozen", False) and Path(sys.executable).parent not in SKILL_FILE.parents:
+            print("note: the one-file exe unpacks this copy to a temporary folder that is removed when it "
+                  "exits; run 'skill install' to keep one.", file=sys.stderr)
         return 0
     target = Path.home() / ".claude" / "skills" / APP / "SKILL.md"
     write_atomic(target, SKILL_FILE.read_text(encoding="utf-8"))
