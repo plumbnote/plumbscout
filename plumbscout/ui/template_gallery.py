@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from . import theme
 from ..diff_service import preview_html_table
 from ..templates import SelectorTemplate, list_templates
 
@@ -53,7 +54,7 @@ class TemplateGalleryDialog(QDialog):
         root.setSpacing(8)
 
         search_row = QHBoxLayout()
-        search_row.addWidget(QLabel("Filter templates:", self))
+        search_row.addWidget(QLabel("Filter", self))
         self.search_edit = QLineEdit(self)
         self.search_edit.setPlaceholderText("Search by name, category, or field…")
         search_row.addWidget(self.search_edit, 1)
@@ -66,7 +67,7 @@ class TemplateGalleryDialog(QDialog):
 
         right = QVBoxLayout()
         self.title_label = QLabel("Select a template", self)
-        self.title_label.setStyleSheet("font-weight: bold; font-size: 15px;")
+        self.title_label.setProperty("role", "pageTitle")
         self.desc_label = QLabel("", self)
         self.desc_label.setWordWrap(True)
         self.schema_label = QLabel("", self)
@@ -80,7 +81,7 @@ class TemplateGalleryDialog(QDialog):
         right.addWidget(self.title_label)
         right.addWidget(self.desc_label)
         right.addWidget(self.schema_label)
-        right.addWidget(QLabel("Sample Table Preview", self))
+        right.addWidget(theme.section_label("Sample table", self))
         right.addWidget(self.preview_table, 1)
         body.addLayout(right, 2)
         root.addLayout(body, 1)
@@ -88,7 +89,8 @@ class TemplateGalleryDialog(QDialog):
         footer = QHBoxLayout()
         self.chk_load_sample = QCheckBox("Also load sample HTML into editor", self)
         self.chk_load_sample.setChecked(True)
-        self.btn_apply = QPushButton("Apply Template", self)
+        self.btn_apply = QPushButton("Apply template", self)
+        self.btn_apply.setProperty("variant", "primary")
         self.btn_cancel = QPushButton("Cancel", self)
         footer.addWidget(self.chk_load_sample)
         footer.addStretch(1)

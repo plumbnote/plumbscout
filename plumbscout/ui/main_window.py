@@ -12,13 +12,15 @@ from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import (
     QApplication,
     QFileDialog,
+    QFrame,
+    QHBoxLayout,
     QLabel,
     QMainWindow,
     QMessageBox,
+    QPushButton,
     QStatusBar,
     QSystemTrayIcon,
     QTabWidget,
-    QToolBar,
     QVBoxLayout,
     QWidget,
 )
@@ -34,6 +36,7 @@ from .history_panel import HistoryPanelWidget
 from .plumbnote_watcher import PlumbnoteSyncWatcher
 from .scanner_panel import ScannerPanelWidget
 from .schema_mapper import SchemaMapperWidget
+from . import theme
 from .theme import apply_theme
 
 
@@ -44,6 +47,13 @@ class PlumbScoutMainWindow(QMainWindow):
     TAB_SCANNER = 1
     TAB_DIFF = 2
     TAB_HISTORY = 3
+    #: Sidebar label, page title, one line under it, Lucide icon; in tab order.
+    PAGES = (
+        ("Schema", "Schema", "Map the catalogue's columns to the fields PlumbScout compares.", "layout-grid"),
+        ("Scanner", "Scanner", "Read a catalogue from a file or an allowed website and save a snapshot.", "search"),
+        ("Price diff", "Price diff", "What changed since the previous snapshot, checked against your alert rules.", "list-checks"),
+        ("History", "History", "Every saved snapshot. Pick two to compare them.", "scroll-text"),
+    )
     SETTING_UPDATE_CHECK = "updates/check_on_startup"
 
     #: Result of the background update check (a message for the status bar), delivered on the UI thread.
@@ -64,6 +74,7 @@ class PlumbScoutMainWindow(QMainWindow):
         self._providers_path = providers_path
         self._settings_path = settings_path
         self._current_theme: str = "dark"
+        self._theme_mode: str = "dark"
 
         self.setWindowTitle(f"PlumbScout {__version__} — Supplier Catalogue Diff & Scanner")
         self.resize(1240, 820)
@@ -81,39 +92,165 @@ class PlumbScoutMainWindow(QMainWindow):
     # ------------------------------------------------------------------
     def _build_ui(self) -> None:
         central = QWidget(self)
-        layout = QVBoxLayout(central)
-        layout.setContentsMargins(10, 8, 10, 8)
-        layout.setSpacing(8)
+        central.setObjectName("centralRoot")
+        outer = QHBoxLayout(central)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        self._themed_icons: List[tuple] = []  # (widget, icon name, active?) re-tinted on theme change
 
-        self.tabs = QTabWidget(central)
+        outer.addWidget(self._build_sidebar(central))
+
+        content = QWidget(central)
+        column = QVBoxLayout(content)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(0)
+        column.addWidget(self._build_page_header(content))
+
+        self.tabs = QTabWidget(content)
         self.tabs.setDocumentMode(True)
+        self.tabs.tabBar().hide()  # the sidebar is the navigation; the tab widget is the page stack
 
         self.schema_mapper = SchemaMapperWidget(self)
         self.scanner_panel = ScannerPanelWidget(self)
         self.diff_panel = DiffPanelWidget(self)
         self.history_panel = HistoryPanelWidget(self)
+        for page, (label, *_rest) in zip(
+                (self.schema_mapper, self.scanner_panel, self.diff_panel, self.history_panel), self.PAGES):
+            page.layout().setContentsMargins(24, 16, 24, 16)
+            self.tabs.addTab(page, label)
 
-        # Short titles so all four fit at the default window width without scroll arrows.
-        self.tabs.addTab(self.schema_mapper, "1. Schema")
-        self.tabs.addTab(self.scanner_panel, "2. Scanner")
-        self.tabs.addTab(self.diff_panel, "3. Price Diff")
-        self.tabs.addTab(self.history_panel, "4. History")
-        for i, name in enumerate(("Schema Mapper", "Allowlist and Cache Scanner",
-                                  "Price Diff Table", "Snapshot History and Export")):
-            self.tabs.setTabToolTip(i, name)
-
-        layout.addWidget(self.tabs)
+        page_box = QWidget(content)
+        page_layout = QVBoxLayout(page_box)
+        page_layout.setContentsMargins(0, 0, 0, 0)
+        page_layout.addWidget(self.tabs)
+        column.addWidget(page_box, 1)
+        outer.addWidget(content, 1)
         self.setCentralWidget(central)
+        self.tabs.currentChanged.connect(self._on_page_changed)
 
         status_bar = QStatusBar(self)
-        self._status_label = QLabel("Ready — Load an HTML catalogue or run a scan.", self)
+        status_bar.setSizeGripEnabled(False)
+        self._status_label = QLabel("Ready. Load a catalogue or run a scan.", self)
         status_bar.addWidget(self._status_label, 1)
         self._provider_label = QLabel("", self)
         status_bar.addPermanentWidget(self._provider_label)
-        self._version_label = QLabel(f"PlumbScout v{__version__}", self)
+        self._version_label = QLabel(f"PlumbScout {__version__}", self)
         status_bar.addPermanentWidget(self._version_label)
         self.setStatusBar(status_bar)
         self.sync_plumbcenter_providers()
+        self._on_page_changed(0)
+
+    def _nav_button(self, parent: QWidget, text: str, icon_name: str, tooltip: str = "") -> QPushButton:
+        button = QPushButton(text, parent)
+        button.setProperty("navItem", True)
+        button.setCursor(Qt.CursorShape.PointingHandCursor)
+        if tooltip:
+            button.setToolTip(tooltip)
+        self._themed_icons.append((button, icon_name, False))
+        return button
+
+    def _build_sidebar(self, parent: QWidget) -> QFrame:
+        sidebar = QFrame(parent)
+        sidebar.setObjectName("sidebar")
+        sidebar.setFixedWidth(theme.design.SIDEBAR_WIDTH)
+        lay = QVBoxLayout(sidebar)
+        lay.setContentsMargins(12, 16, 12, 12)
+        lay.setSpacing(2)
+
+        brand = QHBoxLayout()
+        brand.setContentsMargins(4, 0, 0, 0)
+        brand.setSpacing(10)
+        mark = QLabel(sidebar)
+        mark.setPixmap(theme.brand_pixmap(28))
+        brand.addWidget(mark)
+        names = QVBoxLayout()
+        names.setSpacing(0)
+        title = QLabel("PlumbScout", sidebar)
+        title.setObjectName("brandTitle")
+        subtitle = QLabel("Supplier price watch", sidebar)
+        subtitle.setObjectName("brandSubtitle")
+        names.addWidget(title)
+        names.addWidget(subtitle)
+        brand.addLayout(names, 1)
+        lay.addLayout(brand)
+        lay.addSpacing(20)
+
+        section = QLabel("Workflow", sidebar)
+        section.setProperty("role", "sectionLabel")
+        lay.addWidget(section)
+        lay.addSpacing(4)
+        self.nav_buttons: List[QPushButton] = []
+        for index, (label, _title, subtitle_text, icon_name) in enumerate(self.PAGES):
+            button = self._nav_button(sidebar, label, icon_name, subtitle_text)
+            button.clicked.connect(lambda _=False, i=index: self.tabs.setCurrentIndex(i))
+            self.nav_buttons.append(button)
+            lay.addWidget(button)
+        lay.addStretch(1)
+
+        self.btn_guide = self._nav_button(sidebar, "Guide", "info", "Guided tours of each page (?)")
+        self.btn_guide.clicked.connect(self.open_guide)
+        self.btn_commands = self._nav_button(sidebar, "Commands", "command", "Command palette (Ctrl+K)")
+        self.btn_commands.clicked.connect(self.open_command_palette)
+        self.btn_theme = self._nav_button(sidebar, "Light theme", "sun", "Switch between dark and light")
+        self.btn_theme.clicked.connect(self.toggle_theme)
+        for button in (self.btn_guide, self.btn_commands, self.btn_theme):
+            lay.addWidget(button)
+        return sidebar
+
+    def _build_page_header(self, parent: QWidget) -> QFrame:
+        header = QFrame(parent)
+        header.setObjectName("pageHeader")
+        lay = QHBoxLayout(header)
+        lay.setContentsMargins(24, 14, 24, 14)
+        lay.setSpacing(8)
+        titles = QVBoxLayout()
+        titles.setSpacing(2)
+        self.page_title = QLabel("", header)
+        self.page_title.setProperty("role", "pageTitle")
+        self.page_subtitle = QLabel("", header)
+        self.page_subtitle.setProperty("role", "pageSubtitle")
+        titles.addWidget(self.page_title)
+        titles.addWidget(self.page_subtitle)
+        lay.addLayout(titles, 1)
+        self.btn_header_open = QPushButton("Open catalogue", header)
+        self.btn_header_open.setToolTip("Open an HTML catalogue (Ctrl+O)")
+        self._themed_icons.append((self.btn_header_open, "folder-open", False))
+        self.btn_header_scan = QPushButton("Run scan", header)
+        self.btn_header_scan.setProperty("variant", "primary")
+        self.btn_header_scan.setToolTip("Scan the source and save a snapshot (Ctrl+R)")
+        lay.addWidget(self.btn_header_open, 0, Qt.AlignmentFlag.AlignVCenter)
+        lay.addWidget(self.btn_header_scan, 0, Qt.AlignmentFlag.AlignVCenter)
+        return header
+
+    def _on_page_changed(self, index: int) -> None:
+        if not 0 <= index < len(self.PAGES):
+            return
+        _label, title, subtitle, _icon = self.PAGES[index]
+        self.page_title.setText(title)
+        self.page_subtitle.setText(subtitle)
+        for i, button in enumerate(self.nav_buttons):
+            button.setProperty("active", i == index)
+            button.style().unpolish(button)
+            button.style().polish(button)
+        self._refresh_icons()
+
+    def _refresh_icons(self) -> None:
+        """Re-tint every Lucide icon for the current theme and page."""
+        current = self.tabs.currentIndex() if hasattr(self, "tabs") else -1
+        for widget, name, _active in self._themed_icons:
+            active = widget in getattr(self, "nav_buttons", ()) and self.nav_buttons.index(widget) == current
+            widget.setIcon(theme.icon(name, active))
+        if hasattr(self, "btn_header_scan"):
+            t = theme.current_tokens()
+            self.btn_header_scan.setIcon(theme.pn.icon("play", t.text_on_accent))
+        dark = theme.current_tokens().name == "dark"
+        if hasattr(self, "btn_theme"):
+            self.btn_theme.setText("Light theme" if dark else "Dark theme")
+            self.btn_theme.setIcon(theme.icon("sun" if dark else "moon"))
+        for panel in ("diff_panel", "history_panel", "scanner_panel"):
+            refresh = getattr(getattr(self, panel, None), "refresh_theme", None)
+            if refresh is not None:
+                refresh()
 
     def _build_menus_and_toolbar(self) -> None:
         menu_bar = self.menuBar()
@@ -121,16 +258,16 @@ class PlumbScoutMainWindow(QMainWindow):
         # File menu
         file_menu = menu_bar.addMenu("&File")
 
-        self.action_open_html = QAction("Open &HTML Catalogue...", self)
+        self.action_open_html = QAction("Open &HTML catalogue…", self)
         self.action_open_html.setShortcut(QKeySequence.StandardKey.Open)
         self.action_open_html.triggered.connect(self._on_open_html_dialog)
         file_menu.addAction(self.action_open_html)
 
-        self.action_load_config = QAction("&Load Config JSON...", self)
+        self.action_load_config = QAction("&Load config JSON…", self)
         self.action_load_config.triggered.connect(self._on_load_config_dialog)
         file_menu.addAction(self.action_load_config)
 
-        self.action_save_config = QAction("&Save Config JSON...", self)
+        self.action_save_config = QAction("&Save config JSON…", self)
         self.action_save_config.setShortcut(QKeySequence.StandardKey.Save)
         self.action_save_config.triggered.connect(self._on_save_config_dialog)
         file_menu.addAction(self.action_save_config)
@@ -151,58 +288,58 @@ class PlumbScoutMainWindow(QMainWindow):
         # Edit menu
         edit_menu = menu_bar.addMenu("&Edit")
 
-        self.action_undo_schema = QAction("&Undo Schema Edit", self)
+        self.action_undo_schema = QAction("&Undo schema edit", self)
         self.action_undo_schema.setShortcut(QKeySequence.StandardKey.Undo)
         self.action_undo_schema.triggered.connect(self.schema_mapper.undo)
         edit_menu.addAction(self.action_undo_schema)
 
-        self.action_redo_schema = QAction("&Redo Schema Edit", self)
+        self.action_redo_schema = QAction("&Redo schema edit", self)
         self.action_redo_schema.setShortcut(QKeySequence.StandardKey.Redo)
         self.action_redo_schema.triggered.connect(self.schema_mapper.redo)
         edit_menu.addAction(self.action_redo_schema)
 
         edit_menu.addSeparator()
 
-        self.action_template_gallery = QAction("Column Layout &Templates...", self)
+        self.action_template_gallery = QAction("Column layout &templates…", self)
         self.action_template_gallery.triggered.connect(self.open_template_gallery)
         edit_menu.addAction(self.action_template_gallery)
 
         # Actions menu
         actions_menu = menu_bar.addMenu("&Scan")
 
-        self.action_run_scan = QAction("&Run Scan && Save Snapshot", self)
+        self.action_run_scan = QAction("&Run scan && save snapshot", self)
         self.action_run_scan.setShortcut(QKeySequence("Ctrl+R"))
         self.action_run_scan.triggered.connect(self._on_toolbar_scan)
         actions_menu.addAction(self.action_run_scan)
 
-        self.action_refresh_history = QAction("Refresh &History", self)
+        self.action_refresh_history = QAction("Refresh &history", self)
         self.action_refresh_history.setShortcut(QKeySequence("F5"))
         self.action_refresh_history.triggered.connect(self.history_panel.refresh_history)
         actions_menu.addAction(self.action_refresh_history)
 
-        self.action_sync_providers = QAction("Sync &PlumbCenter Providers", self)
+        self.action_sync_providers = QAction("Sync &PlumbCenter providers", self)
         self.action_sync_providers.triggered.connect(self._on_sync_providers_clicked)
         actions_menu.addAction(self.action_sync_providers)
 
         # View menu
         view_menu = menu_bar.addMenu("&View")
 
-        self.action_command_palette = QAction("&Command Palette...", self)
+        self.action_command_palette = QAction("&Command palette…", self)
         self.action_command_palette.setShortcut(QKeySequence("Ctrl+K"))
         self.action_command_palette.triggered.connect(self.open_command_palette)
         view_menu.addAction(self.action_command_palette)
 
-        self.action_toggle_theme = QAction("Toggle &Dark / Light Theme", self)
+        self.action_toggle_theme = QAction("Toggle &dark / light theme", self)
         self.action_toggle_theme.triggered.connect(self.toggle_theme)
         view_menu.addAction(self.action_toggle_theme)
 
         # Help menu
         help_menu = menu_bar.addMenu("&Help")
-        self.action_guide = QAction("&Guide and Tours", self)
+        self.action_guide = QAction("&Guide and tours", self)
         self.action_guide.setShortcuts([QKeySequence("?"), QKeySequence(Qt.Key.Key_F1)])
         self.action_guide.triggered.connect(self.open_guide)
         help_menu.addAction(self.action_guide)
-        self.action_update_check = QAction("Check for &Updates at Startup", self)
+        self.action_update_check = QAction("Check for &updates at startup", self)
         self.action_update_check.setCheckable(True)
         self.action_update_check.setChecked(self.update_check_enabled())
         self.action_update_check.toggled.connect(
@@ -213,19 +350,8 @@ class PlumbScoutMainWindow(QMainWindow):
         self.action_about.triggered.connect(self._on_about)
         help_menu.addAction(self.action_about)
 
-        # Toolbar
-        toolbar = QToolBar("Main Toolbar", self)
-        toolbar.setObjectName("mainToolBar")
-        toolbar.setMovable(False)
-        toolbar.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        toolbar.addAction(self.action_open_html)
-        toolbar.addAction(self.action_load_demo)
-        toolbar.addSeparator()
-        toolbar.addAction(self.action_run_scan)
-        toolbar.addAction(self.action_refresh_history)
-        toolbar.addSeparator()
-        toolbar.addAction(self.action_command_palette)
-        self.addToolBar(toolbar)
+        self.btn_header_open.clicked.connect(self.action_open_html.trigger)
+        self.btn_header_scan.clicked.connect(self.action_run_scan.trigger)
 
     def _connect_signals(self) -> None:
         self.schema_mapper.set_config_provider(self._build_merged_config)
@@ -247,6 +373,10 @@ class PlumbScoutMainWindow(QMainWindow):
         self.plumbnote_watcher.providersUpdated.connect(self._on_providers_updated)
         self.plumbnote_watcher.themeUpdated.connect(self.apply_theme_mode)
         self.apply_theme_mode(load_theme_preference(self._settings_path))
+        app = QApplication.instance()
+        if app is not None:  # "system" follows the OS while the app runs
+            theme.pn.watch_system_theme(
+                app, lambda: self.apply_theme_mode("system") if self._theme_mode == "system" else None)
 
     def closeEvent(self, event) -> None:
         """Persist layout, stop watchers, and wait for any active scan thread before teardown."""
@@ -272,7 +402,7 @@ class PlumbScoutMainWindow(QMainWindow):
         self.history_panel.refresh_history()
         if self.history_panel.legacy_source is not None:
             self.set_status(f"Old snapshots found in {self.history_panel.legacy_source}: "
-                            "see 4. History to copy them, or the next scan starts a new baseline.")
+                            "see History to copy them, or the next scan starts a new baseline.")
         if "alerts" in config.extras:  # the same thresholds the CLI uses for this config
             try:
                 self.diff_panel.set_alert_rules(AlertRules.from_dict(config.extras["alerts"]))
@@ -347,6 +477,8 @@ class PlumbScoutMainWindow(QMainWindow):
         else:
             resolved = "light" if (mode or "").strip().lower() == "light" else "dark"
         self._current_theme = resolved
+        self._theme_mode = (mode or "dark").strip().lower()
+        self._refresh_icons()
         return resolved
 
     def toggle_theme(self) -> str:
@@ -434,7 +566,7 @@ class PlumbScoutMainWindow(QMainWindow):
         dlg.exec()
 
     def build_command_entries(self) -> List[CommandEntry]:
-        """Build the list of commands exposed in the Ctrl+K Command Palette."""
+        """Build the list of commands exposed in the Ctrl+K Command palette."""
         return [
             CommandEntry("tab.schema", "Go to Schema Mapper", "Navigate", "", lambda: self.tabs.setCurrentIndex(self.TAB_SCHEMA)),
             CommandEntry("tab.scanner", "Go to Allowlist & Cache Scanner", "Navigate", "", lambda: self.tabs.setCurrentIndex(self.TAB_SCANNER)),
@@ -444,8 +576,8 @@ class PlumbScoutMainWindow(QMainWindow):
             CommandEntry("schema.undo", "Undo Schema Edit", "Edit", "Ctrl+Z", self.schema_mapper.undo),
             CommandEntry("schema.redo", "Redo Schema Edit", "Edit", "Ctrl+Y", self.schema_mapper.redo),
             CommandEntry("file.demo", "Load Demo Catalogue Fixture", "File", "", self.load_demo_example),
-            CommandEntry("file.open_html", "Open HTML Catalogue...", "File", "Ctrl+O", self._on_open_html_dialog),
-            CommandEntry("scan.run", "Run Scan & Save Snapshot", "Scan", "Ctrl+R", self._on_toolbar_scan),
+            CommandEntry("file.open_html", "Open HTML catalogue...", "File", "Ctrl+O", self._on_open_html_dialog),
+            CommandEntry("scan.run", "Run scan & save snapshot", "Scan", "Ctrl+R", self._on_toolbar_scan),
             CommandEntry(
                 "scan.auto",
                 "Toggle Scheduled Auto-Scan",
@@ -453,11 +585,11 @@ class PlumbScoutMainWindow(QMainWindow):
                 "",
                 lambda: self.scanner_panel.set_auto_scan_enabled(not self.scanner_panel.is_auto_scan_enabled()),
             ),
-            CommandEntry("scan.dry_run", "Run Dry-Run Preview Scan", "Scan", "", lambda: self.scanner_panel.start_scan_async(save=False)),
+            CommandEntry("scan.dry_run", "Run Dry-run preview Scan", "Scan", "", lambda: self.scanner_panel.start_scan_async(save=False)),
             CommandEntry("history.refresh", "Refresh Snapshot History", "History", "F5", self.history_panel.refresh_history),
             CommandEntry("providers.sync", "Sync PlumbCenter Providers", "Sync", "", self._on_sync_providers_clicked),
-            CommandEntry("help.guide", "Open the Guide and Tours", "Help", "?", self.open_guide),
-            CommandEntry("theme.toggle", "Toggle Dark / Light Theme", "View", "", self.toggle_theme),
+            CommandEntry("help.guide", "Open the Guide and tours", "Help", "?", self.open_guide),
+            CommandEntry("theme.toggle", "Toggle dark / light theme", "View", "", self.toggle_theme),
             CommandEntry("export.md", "Export Price Diff as Markdown...", "Export", "", lambda: self.diff_panel._export_dialog("md")),
             CommandEntry("export.html", "Export Price Diff as HTML Report...", "Export", "", lambda: self.diff_panel._export_dialog("html")),
         ]
@@ -467,7 +599,7 @@ class PlumbScoutMainWindow(QMainWindow):
         return CommandPaletteDialog(self.build_command_entries(), parent=self)
 
     def open_command_palette(self) -> None:
-        """Show the modal Ctrl+K Command Palette."""
+        """Show the modal Ctrl+K Command palette."""
         dlg = self.create_command_palette()
         dlg.exec()
 
@@ -571,7 +703,7 @@ class PlumbScoutMainWindow(QMainWindow):
 
     def _on_open_html_dialog(self) -> None:
         path, _ = QFileDialog.getOpenFileName(
-            self, "Open HTML Catalogue", "", "HTML Files (*.html *.htm);;All Files (*)"
+            self, "Open HTML catalogue", "", "HTML Files (*.html *.htm);;All Files (*)"
         )
         if path:
             self.schema_mapper.load_html_file(path)
@@ -613,7 +745,7 @@ class PlumbScoutMainWindow(QMainWindow):
         return dialog
 
     def update_check_enabled(self) -> bool:
-        """Help > Check for Updates at Startup (default on) and not PLUMBSCOUT_NO_UPDATE_CHECK."""
+        """Help > Check for updates at startup (default on) and not PLUMBSCOUT_NO_UPDATE_CHECK."""
         from .. import updater
 
         stored = self._settings.value(self.SETTING_UPDATE_CHECK, True)

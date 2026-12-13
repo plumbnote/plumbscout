@@ -18,7 +18,7 @@ applies to that request.
 
 ## Turning the update check off
 
-- Desktop app: Help > Check for Updates at Startup.
+- Desktop app: Help > Check for updates at startup.
 - Anywhere: set the environment variable `PLUMBSCOUT_NO_UPDATE_CHECK=1`. Then the desktop app never
   checks and `plumbscout check-update` only says checks are turned off.
 

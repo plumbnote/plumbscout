@@ -102,7 +102,7 @@ there is no Grok CLI to set up.
    `plumbscout scan supplier.html --config scout.json` (see [Quick start](#quick-start)).
 3. Re-scan on a schedule and get a Slack or Discord message:
    [Watch a supplier](#watch-a-supplier-and-get-alerted).
-4. Prefer a window? `plumbscout gui` opens the desktop app (Ctrl+K, then "Load Demo"). Press `?`
+4. Prefer a window? `plumbscout gui` opens the desktop app (Ctrl+K, then "Load demo"). Press `?`
    for guided tours of each screen; `plumbscout guide` prints the same tours in the terminal.
 
 The [Quickstart](docs/QUICKSTART.md) walks through all of this step by step.
@@ -154,7 +154,7 @@ supplier catalogues: plumbing, electrical, hardware, parts, B2B distribution.
   multi-currency, tiered wholesale, BOM parts), applied in one click.
 - 🔒 **Allowlist-only scanner.** Fetches only domains you approve, validates every redirect
   before contact, paces requests, and keeps a disk cache for offline re-runs.
-- 📊 **Price Diff table.** KPI counters, colour-coded rows, `Decimal` deltas and % change, filter
+- 📊 **Price diff table.** KPI counters, colour-coded status, `Decimal` deltas and % change, filter
   and search. Export to **JSON, CSV, Markdown or HTML**, plus **JUnit XML** from the CLI for CI
   dashboards. Exports are formula-injection and XSS safe. See [Reports](docs/REPORTS.md).
 - 🚨 **Alert rules.** Flag price rises, drops, removals or additions above your thresholds, live in
@@ -201,7 +201,7 @@ virtualenv (not with pipx or uv).
 ## Quick start
 
 ```sh
-plumbscout gui                         # open the desktop app → Ctrl+K → "Load Demo"
+plumbscout gui                         # open the desktop app → Ctrl+K → "Load demo"
 ```
 
 Or from the terminal:
@@ -290,12 +290,12 @@ plumbscout gui        # or: plumbscout-gui, python -m plumbscout gui, or the Sta
 | Schema Mapper | Allowlist & Cache Scanner |
 |---|---|
 | ![Schema Mapper](docs/screenshots/schema-mapper.png) | ![Scanner](docs/screenshots/scanner.png) |
-| **Price Diff + Alert Rules** | **Snapshot History** |
+| **Price diff + alert rules** | **Snapshot history** |
 | ![Price diff](docs/screenshots/price-diff.png) | ![History](docs/screenshots/history.png) |
 
 The app is 100% native Qt 6: no embedded browser, no local web server. Scans run on a background
 thread, so the UI never freezes on a slow supplier. Press `?` (or F1) for guided tours of each
-screen. More in [The desktop app](docs/DESKTOP_APP.md).
+screen. More in [The desktop app](docs/DESKTOP_APP.md); the design and its audits are in [docs/UI_AUDIT.md](docs/UI_AUDIT.md) and [docs/PERFORMANCE_AUDIT.md](docs/PERFORMANCE_AUDIT.md).
 
 ## CLI reference
 
@@ -469,7 +469,7 @@ Issues and PRs are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md).
 plumbscout/            core library + CLI (Qt-free: extraction, retrieval, snapshots, diffs, alerts, scheduler)
 plumbscout/ui/         desktop app panels (Schema Mapper, Scanner, Diff, History, template gallery)
 tests/                 pytest suite, including offscreen GUI tests
-example/               sample catalogue page and config used by the app's "Load Demo"
+example/               sample catalogue page and config used by the app's "Load demo"
 examples/              runnable examples, each with a README (diff, scan, JUnit in CI, MCP client, Action)
 docs/                  guides and the documentation website (python scripts/build_site.py _site)
 plugins/plumbscout/    the Claude Code plugin (MCP server + skill); .claude-plugin/ is its marketplace

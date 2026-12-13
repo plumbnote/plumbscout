@@ -41,6 +41,6 @@ The [GitHub Action](GITHUB_ACTION.md) writes all four main formats on every run.
 
 ## From the desktop app
 
-The Price Diff screen has Export Diff JSON, CSV, Markdown and HTML buttons, and the History screen
+The Price Diff screen has Export JSON, CSV, Markdown and HTML buttons, and the History screen
 exports every snapshot as JSON or CSV. From the command line: `plumbscout history --config scout.json --json`
 or `--csv`.

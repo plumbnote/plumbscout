@@ -1,4 +1,4 @@
-"""Keyboard-driven Command Palette dialog (Ctrl+K) for PlumbScout."""
+"""Keyboard-driven Command palette dialog (Ctrl+K) for PlumbScout."""
 
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (
 
 @dataclass(frozen=True)
 class CommandEntry:
-    """One executable command shown in the Command Palette."""
+    """One executable command shown in the Command palette."""
 
     id: str
     title: str
@@ -50,7 +50,7 @@ class CommandPaletteDialog(QDialog):
         self._filtered: List[CommandEntry] = []
         self._executed_id: Optional[str] = None
 
-        self.setWindowTitle("Command Palette")
+        self.setWindowTitle("Command palette")
         self.setModal(True)
         self.resize(520, 360)
 

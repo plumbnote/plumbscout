@@ -30,6 +30,7 @@ from ..diff_service import preview_html_table
 from ..retrieval import decode_html
 from ..extraction import Extractor, ValidationError
 from ..templates import SelectorTemplate
+from . import theme
 from .template_gallery import TemplateGalleryDialog
 
 
@@ -72,12 +73,12 @@ class SchemaMapperWidget(QWidget):
 
     _TYPE_OPTIONS = ("str", "int", "float", "decimal")
     _SCHEMA_HEADERS = (
-        "Field Name",
+        "Field name",
         "Type",
-        "Column Index",
+        "Column index",
         "Required",
         "Price",
-        "Unique Key",
+        "Unique key",
     )
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
@@ -99,11 +100,11 @@ class SchemaMapperWidget(QWidget):
         root = QVBoxLayout(self)
 
         btn_row = QHBoxLayout()
-        self.btn_load_html = QPushButton("Load HTML File", self)
-        self.btn_load_demo = QPushButton("Load Demo", self)
-        self.btn_templates = QPushButton("Column Layouts…", self)
-        self.btn_load_config = QPushButton("Load Config JSON", self)
-        self.btn_save_config = QPushButton("Save Config JSON", self)
+        self.btn_load_html = QPushButton("Open HTML file", self)
+        self.btn_load_demo = QPushButton("Load demo", self)
+        self.btn_templates = QPushButton("Column layouts…", self)
+        self.btn_load_config = QPushButton("Load config JSON", self)
+        self.btn_save_config = QPushButton("Save config JSON", self)
         btn_row.addWidget(self.btn_load_html)
         btn_row.addWidget(self.btn_load_demo)
         btn_row.addWidget(self.btn_templates)
@@ -115,11 +116,11 @@ class SchemaMapperWidget(QWidget):
         self.html_editor = QPlainTextEdit(self)
         self.html_editor.setPlaceholderText("Paste or load supplier catalogue HTML…")
         self.html_editor.setMinimumHeight(120)
-        root.addWidget(QLabel("HTML Source", self))
+        root.addWidget(theme.section_label("HTML source", self))
         root.addWidget(self.html_editor)
 
         inspect_row = QHBoxLayout()
-        self.btn_inspect = QPushButton("Inspect Table", self)
+        self.btn_inspect = QPushButton("Inspect table", self)
         inspect_row.addWidget(self.btn_inspect)
         inspect_row.addSpacing(16)
         # Without it "1.049" is read as 1.049; a German list means 1049.
@@ -144,20 +145,22 @@ class SchemaMapperWidget(QWidget):
         self.raw_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.raw_table.setAlternatingRowColors(True)
         self.raw_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
-        raw_layout.addWidget(QLabel("Raw HTML Table Preview", raw_pane))
+        raw_layout.addWidget(theme.section_label("Raw table", raw_pane))
         raw_layout.addWidget(self.raw_table)
 
         schema_pane = QWidget(self.main_splitter)
         schema_layout = QVBoxLayout(schema_pane)
         schema_layout.setContentsMargins(0, 0, 0, 0)
         schema_toolbar = QHBoxLayout()
-        self.btn_add_field = QPushButton("Add Field", schema_pane)
-        self.btn_remove_field = QPushButton("Remove Field", schema_pane)
+        self.btn_add_field = QPushButton("Add field", schema_pane)
+        self.btn_remove_field = QPushButton("Remove field", schema_pane)
+        self.btn_remove_field.setProperty("variant", "ghost")
         self.btn_undo = QPushButton("Undo", schema_pane)
         self.btn_redo = QPushButton("Redo", schema_pane)
         self.btn_undo.setEnabled(False)
         self.btn_redo.setEnabled(False)
-        self.btn_run_preview = QPushButton("Run Extraction Preview", schema_pane)
+        self.btn_run_preview = QPushButton("Run extraction preview", schema_pane)
+        self.btn_run_preview.setProperty("variant", "primary")
         schema_toolbar.addWidget(self.btn_add_field)
         schema_toolbar.addWidget(self.btn_remove_field)
         schema_toolbar.addWidget(self.btn_undo)
@@ -170,13 +173,14 @@ class SchemaMapperWidget(QWidget):
         self.schema_table.setColumnCount(len(self._SCHEMA_HEADERS))
         self.schema_table.setHorizontalHeaderLabels(list(self._SCHEMA_HEADERS))
         self.schema_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
-        schema_layout.addWidget(QLabel("Schema Mapping", schema_pane))
+        schema_layout.addWidget(theme.section_label("Field mapping", schema_pane))
         schema_layout.addWidget(self.schema_table)
 
         extracted_pane = QWidget(self.main_splitter)
         extracted_layout = QVBoxLayout(extracted_pane)
         extracted_layout.setContentsMargins(0, 0, 0, 0)
         self.validation_label = QLabel("Validation: —", extracted_pane)
+        self.validation_label.setProperty("role", "muted")
         self.validation_label.setWordWrap(True)
         extracted_layout.addWidget(self.validation_label)
 
@@ -184,7 +188,7 @@ class SchemaMapperWidget(QWidget):
         self.extracted_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.extracted_table.setAlternatingRowColors(True)
         self.extracted_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
-        extracted_layout.addWidget(QLabel("Extracted Preview", extracted_pane))
+        extracted_layout.addWidget(theme.section_label("Extracted preview", extracted_pane))
         extracted_layout.addWidget(self.extracted_table, 1)
 
         root.addWidget(self.main_splitter, 1)
@@ -592,7 +596,7 @@ class SchemaMapperWidget(QWidget):
 
     def _on_load_config_clicked(self) -> None:
         path, _ = QFileDialog.getOpenFileName(
-            self, "Load Config JSON", "", "JSON Files (*.json);;All Files (*)"
+            self, "Load config JSON", "", "JSON Files (*.json);;All Files (*)"
         )
         if path:
             try:
@@ -602,7 +606,7 @@ class SchemaMapperWidget(QWidget):
 
     def _on_save_config_clicked(self) -> None:
         path, _ = QFileDialog.getSaveFileName(
-            self, "Save Config JSON", "plumbscout.json", "JSON Files (*.json)"
+            self, "Save config JSON", "plumbscout.json", "JSON Files (*.json)"
         )
         if path:
             try:
