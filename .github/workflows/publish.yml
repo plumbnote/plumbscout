@@ -39,6 +39,15 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.12"
+      # plumbnote-common 0.2.0 (the design system) is not on PyPI yet: build it from GitHub and
+      # let pip, pipx and uv find it there for every install in this job.
+      # TODO: once plumbnote-common 0.2.0 is on PyPI, pin "plumbnote-common==0.2.0" and drop this step.
+      - name: Prepare plumbnote-common from git
+        shell: bash
+        run: |
+          python -m pip wheel --no-deps --wheel-dir "$RUNNER_TEMP/pn-wheels" "plumbnote-common @ git+https://github.com/plumbnote/plumbnote-common@feat/design-system"
+          echo "PIP_FIND_LINKS=$RUNNER_TEMP/pn-wheels" >> "$GITHUB_ENV"
+          echo "UV_FIND_LINKS=$RUNNER_TEMP/pn-wheels" >> "$GITHUB_ENV"
       - name: Check the tag names a version and points at this commit
         run: |
           case "$TAG" in v[0-9]*.[0-9]*.[0-9]*) ;; *) echo "not a version tag: $TAG"; exit 1 ;; esac
