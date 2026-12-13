@@ -14,9 +14,8 @@ with <code>--fail-on-alert</code>, writes HTML, JSON, Markdown and JUnit reports
 change table to the job summary, can comment the result on the pull request, and fails the step
 when an alert fires.</p>
 <blockquote>
-<p>The Action needs a PlumbScout release newer than 1.2.0 (JUnit reports and repeated <code>--report</code>
-arrived after 1.2.0). Until that release is on PyPI, add
-<code>package: git+https://github.com/plumbnote/plumbscout@main</code>.</p>
+<p>The Action needs PlumbScout 1.3.0 or later (JUnit reports and repeated <code>--report</code> arrived in
+1.3.0). The default <code>package: plumbscout</code> installs the latest release from PyPI.</p>
 </blockquote>
 <h2 id="scan-a-supplier-every-morning">Scan a supplier every morning</h2>
 <pre><code class="language-yaml">on:
@@ -32,7 +31,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: &quot;3.12&quot;
-      - uses: plumbnote/plumbscout@main
+      - uses: plumbnote/plumbscout@v1.3.0
         with:
           source: https://supplier.example.com/price-list
           config: scout.json
@@ -41,7 +40,7 @@ jobs:
 step so the next run compares with this one; the complete workflow, with the commit and a Slack
 message, is <a href="https://github.com/plumbnote/plumbscout/blob/main/examples/github-action/price-watch.yml"><code>examples/github-action/price-watch.yml</code></a>.</p>
 <h2 id="check-price-list-changes-in-pull-requests">Check price-list changes in pull requests</h2>
-<pre><code class="language-yaml">      - uses: plumbnote/plumbscout@main
+<pre><code class="language-yaml">      - uses: plumbnote/plumbscout@v1.3.0
         with:
           command: diff
           old: ${{ runner.temp }}/supplier-base.csv
