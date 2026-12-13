@@ -34,6 +34,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **New look: the Plumbnote design system** (`plumbnote-common` 0.2, shared with PlumbCenter).
+  Sidebar navigation with page headers in place of the toolbar and tab bar, bundled Inter and
+  JetBrains Mono, Lucide icons, one primary button per page, empty states on Price diff and
+  History, an error banner with Retry when a scan fails, a spinner while a scan runs, and a pink
+  accent that matches PlumbScout's tile. Dark, light and System themes. Sentence case for menus,
+  buttons and headers. The window paints about 0.9 s sooner on a warm start. See
+  `docs/UI_AUDIT.md` and `docs/PERFORMANCE_AUDIT.md`.
 - The README FAQ moved to `docs/TROUBLESHOOTING.md`.
 - The GitHub Actions recipe moved to `examples/github-action/price-watch.yml` and uses the Action.
 

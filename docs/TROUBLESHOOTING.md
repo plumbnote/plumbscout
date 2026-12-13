@@ -73,7 +73,7 @@ PlumbScout installed.
 libraries (`sudo apt-get install libegl1 libgl1 libxkbcommon0 libdbus-1-3 libfontconfig1 libxcb-cursor0`). On a server without a
 display, set `QT_QPA_PLATFORM=offscreen` (tests do this).
 
-**Turn off the update check.** Help > Check for Updates at Startup, or set
+**Turn off the update check.** Help > Check for updates at startup, or set
 `PLUMBSCOUT_NO_UPDATE_CHECK=1`. See [Privacy](PRIVACY.md).
 
 ## FAQ
@@ -98,7 +98,7 @@ so. If the page has several tables that all look like price lists, set `table_in
 or wherever `history_dir` and `cache_dir` point. The desktop app, when no config is loaded, keeps
 them in your user data folder (on Windows `%APPDATA%\Plumbnote\PlumbScout`); before 1.2.0 it
 used the folder it was started from (usually your home folder). If it finds an old
-`.history/` there, the History tab shows a "Copy Old History Here" button; nothing is copied
+`.history/` there, the History tab shows a "Copy old history here" button; nothing is copied
 until you click it. UI preferences are stored with Qt `QSettings`.
 
 Still stuck? See [SUPPORT.md](https://github.com/plumbnote/plumbscout/blob/main/SUPPORT.md).

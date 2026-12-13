@@ -1,0 +1,257 @@
+{
+ "date": "2026-12-13",
+ "machine": {
+  "cpu": "13th Gen Intel(R) Core(TM) i7-13700H, 20 logical CPUs",
+  "os": "Windows 11 Pro (build 26300)",
+  "python": "3.11.8",
+  "pyside6": "6.12.0",
+  "installed_font_families": 306
+ },
+ "command": "python scripts/measure_startup.py <before> 8 <after> --raw <file>",
+ "summary": {
+  "before (0949063, parity branch)": {
+   "after_switch": [
+    1893,
+    1943
+   ],
+   "warm_median": {
+    "interp_ms": 260,
+    "import_ms": 727,
+    "build_ms": 1372,
+    "first_paint_ms": 2658
+   },
+   "warm_min": {
+    "interp_ms": 234,
+    "import_ms": 688,
+    "build_ms": 1320,
+    "first_paint_ms": 2520
+   },
+   "warm_runs": 14
+  },
+  "after (design/plumbnote-design-system)": {
+   "after_switch": [
+    2458,
+    2500
+   ],
+   "warm_median": {
+    "interp_ms": 273,
+    "import_ms": 818,
+    "build_ms": 354,
+    "first_paint_ms": 1752
+   },
+   "warm_min": {
+    "interp_ms": 238,
+    "import_ms": 760,
+    "build_ms": 330,
+    "first_paint_ms": 1656
+   },
+   "warm_runs": 14
+  }
+ },
+ "blocks": {
+  "before (0949063, parity branch)": [
+   [
+    {
+     "interp_ms": 260,
+     "import_ms": 755,
+     "build_ms": 607,
+     "first_paint_ms": 1893
+    },
+    {
+     "interp_ms": 261,
+     "import_ms": 688,
+     "build_ms": 1358,
+     "first_paint_ms": 2573
+    },
+    {
+     "interp_ms": 263,
+     "import_ms": 698,
+     "build_ms": 1524,
+     "first_paint_ms": 2782
+    },
+    {
+     "interp_ms": 274,
+     "import_ms": 710,
+     "build_ms": 1410,
+     "first_paint_ms": 2664
+    },
+    {
+     "interp_ms": 295,
+     "import_ms": 740,
+     "build_ms": 1386,
+     "first_paint_ms": 2685
+    },
+    {
+     "interp_ms": 246,
+     "import_ms": 696,
+     "build_ms": 1322,
+     "first_paint_ms": 2520
+    },
+    {
+     "interp_ms": 256,
+     "import_ms": 729,
+     "build_ms": 1416,
+     "first_paint_ms": 2680
+    },
+    {
+     "interp_ms": 260,
+     "import_ms": 758,
+     "build_ms": 1320,
+     "first_paint_ms": 2598
+    }
+   ],
+   [
+    {
+     "interp_ms": 266,
+     "import_ms": 769,
+     "build_ms": 624,
+     "first_paint_ms": 1943
+    },
+    {
+     "interp_ms": 258,
+     "import_ms": 742,
+     "build_ms": 1370,
+     "first_paint_ms": 2653
+    },
+    {
+     "interp_ms": 271,
+     "import_ms": 717,
+     "build_ms": 1348,
+     "first_paint_ms": 2599
+    },
+    {
+     "interp_ms": 234,
+     "import_ms": 702,
+     "build_ms": 1348,
+     "first_paint_ms": 2548
+    },
+    {
+     "interp_ms": 245,
+     "import_ms": 726,
+     "build_ms": 1349,
+     "first_paint_ms": 2602
+    },
+    {
+     "interp_ms": 262,
+     "import_ms": 751,
+     "build_ms": 1438,
+     "first_paint_ms": 2767
+    },
+    {
+     "interp_ms": 254,
+     "import_ms": 758,
+     "build_ms": 1428,
+     "first_paint_ms": 2736
+    },
+    {
+     "interp_ms": 273,
+     "import_ms": 754,
+     "build_ms": 1374,
+     "first_paint_ms": 2672
+    }
+   ]
+  ],
+  "after (design/plumbnote-design-system)": [
+   [
+    {
+     "interp_ms": 262,
+     "import_ms": 750,
+     "build_ms": 1157,
+     "first_paint_ms": 2458
+    },
+    {
+     "interp_ms": 273,
+     "import_ms": 876,
+     "build_ms": 372,
+     "first_paint_ms": 1821
+    },
+    {
+     "interp_ms": 273,
+     "import_ms": 817,
+     "build_ms": 337,
+     "first_paint_ms": 1725
+    },
+    {
+     "interp_ms": 262,
+     "import_ms": 768,
+     "build_ms": 330,
+     "first_paint_ms": 1656
+    },
+    {
+     "interp_ms": 281,
+     "import_ms": 829,
+     "build_ms": 362,
+     "first_paint_ms": 1763
+    },
+    {
+     "interp_ms": 286,
+     "import_ms": 852,
+     "build_ms": 378,
+     "first_paint_ms": 1800
+    },
+    {
+     "interp_ms": 271,
+     "import_ms": 810,
+     "build_ms": 352,
+     "first_paint_ms": 1713
+    },
+    {
+     "interp_ms": 238,
+     "import_ms": 760,
+     "build_ms": 346,
+     "first_paint_ms": 1668
+    }
+   ],
+   [
+    {
+     "interp_ms": 259,
+     "import_ms": 871,
+     "build_ms": 1085,
+     "first_paint_ms": 2500
+    },
+    {
+     "interp_ms": 263,
+     "import_ms": 818,
+     "build_ms": 363,
+     "first_paint_ms": 1735
+    },
+    {
+     "interp_ms": 304,
+     "import_ms": 806,
+     "build_ms": 355,
+     "first_paint_ms": 1764
+    },
+    {
+     "interp_ms": 307,
+     "import_ms": 801,
+     "build_ms": 340,
+     "first_paint_ms": 1762
+    },
+    {
+     "interp_ms": 276,
+     "import_ms": 787,
+     "build_ms": 339,
+     "first_paint_ms": 1673
+    },
+    {
+     "interp_ms": 273,
+     "import_ms": 834,
+     "build_ms": 355,
+     "first_paint_ms": 1745
+    },
+    {
+     "interp_ms": 263,
+     "import_ms": 850,
+     "build_ms": 386,
+     "first_paint_ms": 1787
+    },
+    {
+     "interp_ms": 250,
+     "import_ms": 843,
+     "build_ms": 346,
+     "first_paint_ms": 1759
+    }
+   ]
+  ]
+ }
+}

@@ -10,7 +10,7 @@ thread, so a slow supplier never freezes the window.
 
 ## The guide
 
-Press `?` or `F1` (Help > Guide and Tours) for guided tours of each screen. Picking a tour switches
+Press `?` or `F1` (Help > Guide and tours) for guided tours of each screen. Picking a tour switches
 to the screen it explains; Back and Next step through it. The same tours are in the terminal:
 
 ```sh
@@ -22,10 +22,10 @@ plumbscout guide schema
 
 | Screen | What you do there |
 |---|---|
-| 1. Schema | Load a saved page (Load HTML File) or the demo (Load Demo), Inspect Table, map columns to fields (Add Field), pick a Column Layout, check with Run Extraction Preview, Save Config JSON |
-| 2. Scanner | Set the source path or URL, the allowlist and pacing; Dry-Run Preview; Scan & Save Snapshot; Auto-scan every N minutes |
-| 3. Price Diff | Counts, the colour-coded change table, alert rules (Max Rise, Max Drop, Max Removed), exports |
-| 4. History | Every snapshot; Compare Selected; Export History JSON or CSV; Copy Old History Here |
+| 1. Schema | Load a saved page (Open HTML file) or the demo (Load Demo), Inspect table, map columns to fields (Add field), pick a Column Layout, check with Run extraction preview, Save config JSON |
+| 2. Scanner | Set the source path or URL, the allowlist and pacing; Dry-run preview; Scan & save snapshot; Auto-scan every N minutes |
+| 3. Price diff | Counts, the colour-coded change table, alert rules (Max rise, Max drop, Max removed), exports |
+| 4. History | Every snapshot; Compare selected; Export JSON or CSV; Copy old history here |
 
 ![Schema Mapper](screenshots/schema-mapper.png)
 
@@ -43,7 +43,7 @@ plumbscout guide schema
 ## Settings
 
 The window layout, splitters and alert rules are remembered with Qt `QSettings`. View > Toggle
-Dark / Light Theme switches the theme. Help > Check for Updates at Startup turns the update check
+Dark / Light Theme switches the theme. Help > Check for updates at startup turns the update check
 on or off (see [Privacy](PRIVACY.md)).
 
 With no config loaded, snapshots and the cache live in your user data folder (on Windows
