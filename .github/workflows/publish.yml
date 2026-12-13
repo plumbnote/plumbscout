@@ -83,3 +83,45 @@ jobs:
           name: dist
           path: dist/
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+
+  # Lists the new version in the official MCP Registry (registry.modelcontextprotocol.io) as
+  # io.github.plumbnote/plumbscout. Runs after the PyPI upload: the registry checks that the PyPI
+  # package exists and that its README carries the "mcp-name: io.github.plumbnote/plumbscout" line.
+  # Signs in with this workflow's GitHub OIDC token (no secret); github-oidc may publish names under
+  # io.github.plumbnote/ because this repository belongs to the plumbnote organization.
+  mcp-registry:
+    name: Publish to the MCP Registry
+    needs: [build, publish]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      TAG: ${{ github.event.workflow_run.head_branch }}
+      SHA: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ env.SHA }}
+      - name: Check server.json describes this release
+        run: |
+          python3 - "${TAG#v}" <<'PY'
+          import json, sys
+          version, server = sys.argv[1], json.load(open("server.json"))
+          assert server["name"] == "io.github.plumbnote/plumbscout", server["name"]
+          assert server["version"] == version and server["packages"][0]["version"] == version, \
+              f"server.json says {server['version']}, the tag says {version}; update server.json before tagging"
+          PY
+      - name: Wait until PyPI serves this version
+        run: |
+          for attempt in $(seq 1 30); do
+            curl -fsS -o /dev/null "https://pypi.org/pypi/plumbscout/${TAG#v}/json" && exit 0
+            sleep 20
+          done
+          echo "plumbscout ${TAG#v} is not on PyPI after 10 minutes"; exit 1
+      - name: Install mcp-publisher
+        run: curl -fsSL "https://github.com/modelcontextprotocol/registry/releases/latest/download/mcp-publisher_linux_amd64.tar.gz" | tar xz mcp-publisher
+      - name: Sign in with GitHub OIDC
+        run: ./mcp-publisher login github-oidc
+      - name: Publish server.json
+        run: ./mcp-publisher publish

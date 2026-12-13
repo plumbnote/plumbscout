@@ -1,0 +1,15 @@
+{
+  "name": "plumbscout",
+  "description": "PlumbScout for Claude Code: the MCP server and skill for reading and comparing supplier price lists.",
+  "owner": {
+    "name": "Plumbnote",
+    "url": "https://plumbnote.com"
+  },
+  "plugins": [
+    {
+      "name": "plumbscout",
+      "source": "./plugins/plumbscout",
+      "description": "Read and compare supplier price lists: the PlumbScout MCP server and skill."
+    }
+  ]
+}
