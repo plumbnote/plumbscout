@@ -1,7 +1,13 @@
 # PlumbScout
 
+<!-- mcp-name: io.github.plumbnote/plumbscout -->
+
 PlumbScout watches a supplier's price list (a saved HTML page or an allowlisted URL) and tells you
 which products were added, changed or removed, and by how much.
+
+**[Documentation site](https://plumbnote.github.io/plumbscout/)** ·
+[Quickstart](docs/QUICKSTART.md) · [Connect your agent](docs/CONNECT_YOUR_AGENT.md) ·
+[GitHub Action](docs/GITHUB_ACTION.md) · [Examples](examples/) · [Troubleshooting](docs/TROUBLESHOOTING.md)
 
 ## Install
 
@@ -17,10 +23,10 @@ macOS / Linux:
 curl -fsSL https://raw.githubusercontent.com/plumbnote/plumbscout/main/install.sh | sh
 ```
 
-Or with pipx (any OS, Python 3.11+):
+Or from PyPI with pipx (any OS, Python 3.11+):
 
 ```sh
-pipx install "plumbscout @ https://github.com/plumbnote/plumbscout/archive/v1.2.0.tar.gz"
+pipx install plumbscout
 ```
 
 ## First run
@@ -48,7 +54,14 @@ reports to `./plumbscout-demo/` (plus the webhook payload `watch` would send, wr
 
 ## Use it from Claude, Cursor, VS Code or your terminal agent
 
-PlumbScout includes a local MCP server (`plumbscout mcp`, stdio, no extra install). Connect it with one command:
+PlumbScout includes a local MCP server (`plumbscout mcp`, stdio, no extra install). In Claude Code,
+the PlumbScout plugin adds the server and the skill in one step (needs [uv](https://docs.astral.sh/uv/)):
+
+```sh
+claude plugin install plumbscout --marketplace plumbnote/plumbscout
+```
+
+Or connect any app with one command:
 
 | App | Command |
 |---|---|
@@ -69,6 +82,11 @@ Tools (all read local files only; none fetches a URL, sends a webhook or writes 
 - `compare_price_lists`: two saved price lists, what was added, removed and changed, by how much, and the alerts.
 - `show_history`: a config's recent snapshots and what changed between them (read-only).
 - `run_demo`: the offline demo in a temporary folder; returns its summary and sample file paths.
+- `get_reference`: the config reference, config JSON Schema, skill, guide or an example config.
+
+The same reference is served as MCP resources (`plumbscout://docs/config`, `plumbscout://schema/config`,
+`plumbscout://examples/{name}`, ...), with three prompts (`compare_supplier_lists`, `map_new_supplier`,
+`price_history_report`). Details: [Connect your agent](docs/CONNECT_YOUR_AGENT.md).
 
 Skill: `plumbscout skill install` adds the PlumbScout skill to Claude Code. For Claude.ai or Claude
 Desktop, zip the folder that `plumbscout skill path` prints and upload it as a skill in Claude's settings.
@@ -84,7 +102,10 @@ there is no Grok CLI to set up.
    `plumbscout scan supplier.html --config scout.json` (see [Quick start](#quick-start)).
 3. Re-scan on a schedule and get a Slack or Discord message:
    [Watch a supplier](#watch-a-supplier-and-get-alerted).
-4. Prefer a window? `plumbscout gui` opens the desktop app (Ctrl+K, then "Load Demo").
+4. Prefer a window? `plumbscout gui` opens the desktop app (Ctrl+K, then "Load Demo"). Press `?`
+   for guided tours of each screen; `plumbscout guide` prints the same tours in the terminal.
+
+The [Quickstart](docs/QUICKSTART.md) walks through all of this step by step.
 
 ---
 
@@ -101,7 +122,7 @@ there is no Grok CLI to set up.
 ![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-555)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-[Install](#install) · [First run](#first-run) · [Quick start](#quick-start) · [Watch & alerts](#watch-a-supplier-and-get-alerted) · [CLI](#cli-reference) · [Desktop app](#the-desktop-app) · [FAQ](#faq)
+[Install](#install) · [First run](#first-run) · [Quick start](#quick-start) · [Watch & alerts](#watch-a-supplier-and-get-alerted) · [CLI](#cli-reference) · [Desktop app](#the-desktop-app) · [Troubleshooting & FAQ](docs/TROUBLESHOOTING.md)
 
 ![PlumbScout tour](docs/screenshots/tour.gif)
 
@@ -134,7 +155,8 @@ supplier catalogues: plumbing, electrical, hardware, parts, B2B distribution.
 - 🔒 **Allowlist-only scanner.** Fetches only domains you approve, validates every redirect
   before contact, paces requests, and keeps a disk cache for offline re-runs.
 - 📊 **Price Diff table.** KPI counters, colour-coded rows, `Decimal` deltas and % change, filter
-  and search. Export to **JSON, CSV, Markdown or HTML**. Exports are formula-injection and XSS safe.
+  and search. Export to **JSON, CSV, Markdown or HTML**, plus **JUnit XML** from the CLI for CI
+  dashboards. Exports are formula-injection and XSS safe. See [Reports](docs/REPORTS.md).
 - 🚨 **Alert rules.** Flag price rises, drops, removals or additions above your thresholds, live in
   the app and as exit codes in the CLI.
 - ⏱️ **Scheduled scans.** `plumbscout watch` re-scans on an interval and posts to **Slack, Discord or
@@ -232,7 +254,8 @@ plumbscout watch https://supplier.example.com/prices --config scout.json \
   `2` when you can fix it (bad config, a page that is not a catalogue) and `3` when the network or
   disk failed, so a script can tell them apart (see [Exit codes](#exit-codes)). With `--max-runs`,
   a watch whose last scan failed exits with that failure's code; Ctrl-C exits `130`.
-- `--report latest.md` rewrites a JSON, CSV, Markdown, HTML or plain-text report after every run.
+- `--report latest.md` rewrites a JSON, CSV, Markdown, HTML, plain-text or JUnit (`.xml`) report
+  after every run; repeat `--report` for several formats.
 - `scan` and `watch` always fetch the live page. `scan --offline` re-reads the last cached copy
   instead (`--refresh` is still accepted and changes nothing).
 - The report and alerts are written before anything is printed, so a console that cannot show a
@@ -251,11 +274,12 @@ Alert thresholds can live in your config so every run uses them:
 }
 ```
 
-**Run it free on GitHub Actions:** copy
-[`examples/github-actions-price-watch.yml`](examples/github-actions-price-watch.yml) into your
-repo. It scans on a schedule, commits the snapshot history, and fails the run (so GitHub emails
-you) when a price alert fires. Exit code `1` (alert) and any other non-zero code (the scan itself
-failed) get different messages.
+**Run it free on GitHub Actions:** this repository is a GitHub Action (`uses: plumbnote/plumbscout@main`).
+It installs PlumbScout from PyPI, runs `scan` or `diff` with `--fail-on-alert`, writes HTML, JSON,
+Markdown and JUnit reports, adds the changes to the job summary, can comment on the pull request,
+and fails the step when a price alert fires. See [GitHub Action](docs/GITHUB_ACTION.md) and the
+ready workflows in [`examples/github-action`](examples/github-action/). More in
+[Watch and alerts](docs/WATCH_AND_ALERTS.md).
 
 ## The desktop app
 
@@ -270,15 +294,16 @@ plumbscout gui        # or: plumbscout-gui, python -m plumbscout gui, or the Sta
 | ![Price diff](docs/screenshots/price-diff.png) | ![History](docs/screenshots/history.png) |
 
 The app is 100% native Qt 6: no embedded browser, no local web server. Scans run on a background
-thread, so the UI never freezes on a slow supplier.
+thread, so the UI never freezes on a slow supplier. Press `?` (or F1) for guided tours of each
+screen. More in [The desktop app](docs/DESKTOP_APP.md).
 
 ## CLI reference
 
 | Command | What it does |
 |---|---|
 | `plumbscout demo [--out DIR]` | Offline demo on bundled sample catalogues: diff, alerts, reports |
-| `plumbscout scan SOURCE [--config F] [--report F] [--fail-on-alert] [--keep N]` | Scan an `.html`/`.csv` file or allowlisted URL, diff it against the last snapshot, save a new one |
-| `plumbscout diff OLD NEW [--config F] [--report F]` | Compare two catalogue pages or `.csv` files directly; snapshot history is not read or written |
+| `plumbscout scan SOURCE [--config F] [--report F]... [--fail-on-alert] [--keep N]` | Scan an `.html`/`.csv` file or allowlisted URL, diff it against the last snapshot, save a new one |
+| `plumbscout diff OLD NEW [--config F] [--report F]...` | Compare two catalogue pages or `.csv` files directly; snapshot history is not read or written |
 | `plumbscout watch SOURCE --every 6h [--webhook URL] [--max-runs N]` | Scheduled scans with alerts and notifications |
 | `plumbscout templates [ID]` | List built-in layouts, or print one as a ready config |
 | `plumbscout import-history --config F [--from DIR]` | Copy snapshots from the pre-1.2.0 history location next to the config (never moves or deletes; refuses if the destination already has snapshots) |
@@ -288,6 +313,8 @@ thread, so the UI never freezes on a slow supplier.
 | `plumbscout init` | Print a default config |
 | `plumbscout cache --clear [--config F]` | Delete PlumbScout cache entries (only its own SHA-256 files) |
 | `plumbscout gui` | Open the desktop app |
+| `plumbscout guide [TOUR] [--list]` | Step-by-step guide to the screens and commands (the app's `?` guide) |
+| `plumbscout check-update` | Ask GitHub Releases whether a newer PlumbScout is out (see [Privacy](docs/PRIVACY.md)) |
 | `plumbscout mcp` / `plumbscout mcp setup [--client C] [--print]` | Run the local MCP server, or connect it to an AI app ([details](#use-it-from-claude-cursor-vs-code-or-your-terminal-agent)) |
 | `plumbscout skill install \| path` | Install the Claude skill to `~/.claude/skills/plumbscout/`, or print the packaged file |
 
@@ -401,15 +428,18 @@ optional variables change its behaviour:
 |---|---|---|
 | `QT_QPA_PLATFORM=offscreen` | desktop app, tests | Run Qt without a display (CI, servers) |
 | `PLUMB_DEBUG=1` | CLI | Print the full traceback on errors (same as `--debug`; any value but empty or `0`) |
+| `PLUMBSCOUT_NO_UPDATE_CHECK=1` | desktop app, `check-update` | Never check GitHub Releases for a newer version |
 | `PLUMBNOTE_HOME` | desktop app | Folder holding shared PlumbCenter `providers.json` / `settings.json` (default `~/.plumbnote`) |
 | `PLUMBSCOUT_REF`, `PLUMBSCOUT_METHOD`, `PLUMBSCOUT_INSTALL_DIR`, `PLUMBSCOUT_BIN_DIR`, `PLUMBSCOUT_INSTALL_DRY_RUN` | installers | Pin a tag, force `pipx`/`uv`/`venv`, choose folders, dry-run |
 
 Keep webhook URLs out of committed files: they are secrets. Pass them from your CI's secret
-store, as the [GitHub Actions recipe](examples/github-actions-price-watch.yml) does.
+store, as the [GitHub Actions recipe](examples/github-action/price-watch.yml) does.
 
 ## Security & privacy
 
-- Runs entirely on your machine. No telemetry, no account, no cloud.
+- Runs entirely on your machine. No telemetry, no account, no cloud. The desktop app checks GitHub
+  Releases for a newer version at startup (one request, no data; turn it off in the Help menu or
+  with `PLUMBSCOUT_NO_UPDATE_CHECK=1`). Every request PlumbScout can make: [Privacy](docs/PRIVACY.md).
 - Network access is **deny-by-default**: only allowlisted domains, with every redirect checked
   before contact.
 - Hosts that resolve to loopback, private-network or cloud-metadata addresses are refused, even
@@ -427,29 +457,9 @@ See [SECURITY.md](SECURITY.md) to report a vulnerability.
 
 ## FAQ
 
-**Does it work with JavaScript-rendered pages?** PlumbScout reads the HTML the server returns.
-For JS-only pages, save the page from your browser (Ctrl+S) and scan the file, or point it at the
-supplier's static or export URL.
-
-**Can I scrape any website with it?** It is designed for price lists you are permitted to access:
-allowlists, pacing, caching and a 10-second minimum watch interval keep it polite. Respect each
-site's terms.
-
-**Which rows does it read?** Every data row (`<tr>` with `<td>` cells) of every `<table>` on the
-page, nested ones included, that is wide enough for your column mapping. Tables that do not read as
-a catalogue (navigation, layout) are skipped with a warning. Header rows (`<thead>`, all-`<th>`
-rows, or a first row whose number columns hold column titles) are skipped automatically, and so
-are single-cell section headings. Cell text has its whitespace collapsed and `<br>` read as a
-space. If more rows are skipped than in the previous scan and products went missing, the alert says
-so. If the page has several tables that all look like price lists, set `table_index` to pick one.
-
-**Where is my data?** For the CLI, in `.history/` (snapshots) and `.cache/` next to your config,
-or wherever `history_dir` and `cache_dir` point. The desktop app, when no config is loaded, keeps
-them in your user data folder (on Windows `%APPDATA%\Plumbnote\PlumbScout`); before 1.2.0 it
-used the folder it was started from (usually your home folder). If it finds an old
-`.history/` there, the History tab shows a "Copy Old History Here" button; nothing is copied
-until you click it. UI preferences
-are stored with Qt `QSettings`.
+Moved to [Troubleshooting](docs/TROUBLESHOOTING.md#faq): JavaScript pages, which rows are read,
+where your data is, and the common errors. Help and response times: [SUPPORT.md](SUPPORT.md).
+Plans: [ROADMAP.md](ROADMAP.md).
 
 ## Contributing
 
@@ -460,7 +470,10 @@ plumbscout/            core library + CLI (Qt-free: extraction, retrieval, snaps
 plumbscout/ui/         desktop app panels (Schema Mapper, Scanner, Diff, History, template gallery)
 tests/                 pytest suite, including offscreen GUI tests
 example/               sample catalogue page and config used by the app's "Load Demo"
-examples/              recipes, e.g. a scheduled GitHub Actions price watch
+examples/              runnable examples, each with a README (diff, scan, JUnit in CI, MCP client, Action)
+docs/                  guides and the documentation website (python scripts/build_site.py _site)
+plugins/plumbscout/    the Claude Code plugin (MCP server + skill); .claude-plugin/ is its marketplace
+action.yml             the GitHub Action
 demo/                  runs the offline demo from a checkout (python demo/run.py; same as `plumbscout demo`)
 install.ps1, install.sh   one-line installers
 build.ps1, scripts/    Windows .exe build, smoke test, screenshot capture

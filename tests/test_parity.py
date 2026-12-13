@@ -18,7 +18,7 @@ from plumbscout import mcp, updater
 from plumbscout.alerts import AlertViolation
 from plumbscout.cli import main
 from plumbscout.diff_service import compute_detailed_diff, export_diff_junit
-from plumbscout.guide import TOURS, render_text
+from plumbscout.guide import TOURS
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -265,3 +265,97 @@ def test_update_check_can_be_turned_off(window, monkeypatch):
     window.action_update_check.setChecked(True)
     monkeypatch.setenv(updater.ENV_DISABLE, "1")
     assert window.start_update_check(lambda: pytest.fail("must not check")) is None
+
+
+# --- distribution: action comment, server.json, plugin -------------------------------------
+
+def _action_comment():
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("action_comment", REPO / "scripts" / "action_comment.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_action_comment_updates_its_own_comment_only():
+    module = _action_comment()
+    calls = []
+    mine = module.marker("plumbscout-report")
+
+    def request(method, url, token, body=None):
+        calls.append((method, url, body))
+        if method == "GET":
+            return 200, [{"id": 1, "body": "someone else"}, {"id": 7, "body": mine + "\nold"}]
+        return 200, {}
+
+    result = module.upsert_comment("t", "o/r", 5, "### new", "plumbscout-report", request=request)
+    assert result == {"ok": True, "status": 200, "updated": True}
+    assert calls[-1][0] == "PATCH" and calls[-1][1].endswith("/issues/comments/7")
+    assert calls[-1][2]["body"].startswith(mine) and calls[-1][2]["body"].endswith("### new")
+
+
+def test_action_comment_posts_when_new_and_reports_forbidden():
+    module = _action_comment()
+    posted = module.upsert_comment("t", "o/r", 5, "x", request=lambda m, u, t, b=None: (200, []) if m == "GET" else (201, {}))
+    assert posted == {"ok": True, "status": 201, "updated": False}
+    denied = module.upsert_comment("t", "o/r", 5, "x", request=lambda m, u, t, b=None: (403, None))
+    assert denied["ok"] is False and denied["status"] == 403
+
+
+def test_action_comment_skips_non_pull_request_events(tmp_path, monkeypatch, capsys):
+    module = _action_comment()
+    (tmp_path / "event.json").write_text(json.dumps({"ref": "refs/heads/main"}), encoding="utf-8")
+    monkeypatch.setenv("GITHUB_EVENT_PATH", str(tmp_path / "event.json"))
+    assert module.main([str(tmp_path / "summary.md")]) == 0
+    assert "not a pull request" in capsys.readouterr().out
+
+
+def test_registry_and_plugin_metadata_match_the_package():
+    from plumbscout import __version__
+
+    server = json.loads((REPO / "server.json").read_text(encoding="utf-8"))
+    assert server["name"] == "io.github.plumbnote/plumbscout"
+    assert server["version"] == server["packages"][0]["version"] == __version__
+    assert server["packages"][0]["identifier"] == "plumbscout"
+    assert server["packages"][0]["packageArguments"] == [{"type": "positional", "value": "mcp"}]
+    assert "mcp-name: io.github.plumbnote/plumbscout" in (REPO / "README.md").read_text(encoding="utf-8")
+    plugin = REPO / "plugins" / "plumbscout"
+    for manifest in (plugin / "plugin.json", plugin / ".claude-plugin" / "plugin.json"):
+        assert json.loads(manifest.read_text(encoding="utf-8"))["version"] == __version__
+    servers = json.loads((plugin / "mcp.json").read_text(encoding="utf-8"))["mcpServers"]
+    assert servers["plumbscout"]["args"][-1] == "mcp"
+    assert (plugin / "skills" / "plumbscout" / "SKILL.md").read_text(encoding="utf-8") == \
+        mcp.SKILL_FILE.read_text(encoding="utf-8"), "copy plumbscout/skill/SKILL.md into the plugin"
+    market = json.loads((REPO / ".claude-plugin" / "marketplace.json").read_text(encoding="utf-8"))
+    assert market["plugins"][0]["source"] == "./plugins/plumbscout"
+
+
+# --- documentation website ------------------------------------------------------------------
+
+def test_site_builds_without_broken_links(tmp_path):
+    pytest.importorskip("markdown")
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("build_site", REPO / "scripts" / "build_site.py")
+    build_site = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(build_site)
+    assert build_site.build(tmp_path / "site") == []
+    site = tmp_path / "site"
+    for page in ("index.html", "QUICKSTART.html", "CONNECT_YOUR_AGENT.html", "TROUBLESHOOTING.html",
+                 "PRIVACY.html", "BENCHMARK.html", "configuration.html", "blog/index.html"):
+        assert (site / page).is_file(), page
+    assert "2026-12-13-plumbscout-1-2-0.html" in (site / "blog" / "index.html").read_text(encoding="utf-8")
+    quickstart = (site / "QUICKSTART.html").read_text(encoding="utf-8")
+    assert 'href="configuration.html"' in quickstart and 'href="CONNECT_YOUR_AGENT.html"' in quickstart
+
+
+def test_benchmark_page_quotes_the_recorded_run():
+    result = json.loads((REPO / "docs" / "benchmark" / "2026-12-13-windows.json").read_text(encoding="utf-8"))
+    page = (REPO / "docs" / "BENCHMARK.md").read_text(encoding="utf-8")
+    def ms(value):  # the page rounds half up
+        return f"{int(value + 0.5):,}"
+
+    for row in result["engine"]:
+        assert f"| {row['rows']:,} | {row['format'].upper()} | {ms(row['read_ms'])} | {ms(row['diff_ms'])} |" in page
+    assert result["machine"]["cpu"].split()[-1] in page
