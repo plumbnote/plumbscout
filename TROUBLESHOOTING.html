@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Troubleshooting - PlumbScout</title><style>
+body{margin:0;font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#1f242b;background:#fbfaf6}
+header{background:#1f242b;padding:12px 24px}header a{color:#f3efd9;margin-right:18px;text-decoration:none;font-size:14px}
+header a.brand{color:#dbcf77;font-weight:700;font-size:16px}main{max-width:860px;margin:0 auto;padding:24px}
+a{color:#7a5d00}pre{background:#1f242b;color:#f3efd9;padding:14px;border-radius:6px;overflow-x:auto}
+code{font-family:Consolas,"SF Mono",monospace;font-size:14px}p code,li code,td code{background:#efe9cf;padding:1px 4px;border-radius:3px}
+table{border-collapse:collapse;margin:16px 0}th,td{border:1px solid #ddd6b8;padding:6px 10px;text-align:left;vertical-align:top}
+th{background:#f1ecd6}img{max-width:100%}blockquote{border-left:4px solid #dbcf77;margin:0;padding:4px 16px;background:#f6f2e0}
+footer{max-width:860px;margin:0 auto;padding:24px;color:#6b6b6b;font-size:14px}
+</style></head><body><header><a class="brand" href="index.html">PlumbScout</a><a href="index.html">Home</a><a href="QUICKSTART.html">Quickstart</a><a href="CONNECT_YOUR_AGENT.html">Connect your agent</a><a href="DESKTOP_APP.html">Desktop app</a><a href="GITHUB_ACTION.html">GitHub Action</a><a href="TROUBLESHOOTING.html">Troubleshooting</a><a href="BENCHMARK.html">Benchmark</a><a href="blog/index.html">Blog</a><a href="https://github.com/plumbnote/plumbscout">GitHub</a></header><main><h1 id="troubleshooting">Troubleshooting</h1>
+<p>Run any command with <code>--debug</code> (<code>plumbscout --debug scan ...</code>) or set <code>PLUMB_DEBUG=1</code> to see the
+full traceback instead of the one-line error.</p>
+<h2 id="exit-codes">Exit codes</h2>
+<table>
+<thead>
+<tr>
+<th>Code</th>
+<th>Meaning in PlumbScout</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0</td>
+<td>The scan, diff or watch ran. Alerts only change the code with <code>--fail-on-alert</code></td>
+</tr>
+<tr>
+<td>1</td>
+<td>An alert rule fired and <code>--fail-on-alert</code> was given</td>
+</tr>
+<tr>
+<td>2</td>
+<td>Something you can fix: bad flags, a missing or invalid config, a missing source file, a page that is not a catalogue, a URL the allowlist or <code>--offline</code> refuses</td>
+</tr>
+<tr>
+<td>3</td>
+<td>The network or disk: the site is unreachable or returned an error, a report cannot be written, an unexpected internal error</td>
+</tr>
+<tr>
+<td>130</td>
+<td>Interrupted (Ctrl-C), including stopping <code>watch</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="common-errors">Common errors</h2>
+<p><strong><code>Failed to fetch ...: supplier.example.com cannot be fetched</code></strong> (exit 2). The domain is not in the
+config's <code>allowlist</code>, and an empty <code>allowlist</code> blocks all network access. Add
+the supplier's domain: <code>"allowlist": ["supplier.example.com"]</code>. Local files always work.</p>
+<p><strong><code>Host ... resolves to a non-public address</code></strong> (exit 2). Hosts that resolve to loopback, your local
+network or cloud metadata addresses are refused even when allowlisted. Set
+<code>"allow_private_hosts": true</code> to scan a server on your own network.</p>
+<p><strong><code>No table rows found in HTML</code></strong> (exit 2). The page has no table PlumbScout can
+read: the supplier's site is down, shows a login page, or builds the table with JavaScript. Nothing
+was saved and nothing is reported as removed. For JavaScript pages, save the page from your browser
+(Ctrl+S) and scan the file, or use the supplier's export or static URL.</p>
+<p><strong><code>3 of 4 known products are missing from this scan ... Nothing was saved.</code></strong> (exit 2). When more
+than half the known products vanish in one scan, PlumbScout refuses it: that is far more often a changed
+page layout than a real delisting, so PlumbScout stops and saves nothing. Check the page with
+<code>plumbscout diff</code> against the last good copy. If the supplier really did drop them, run once with
+<code>--allow-mass-removal</code> (desktop app: tick <em>Accept mass removal</em>).</p>
+<p><strong><code>Expected decimal, got ...</code></strong> A price cell holds text that is not a number. Cells such as <code>POA</code> or
+<code>12.50 net</code> are skipped with a warning and the rest of the table is read; if half or more of the
+rows cannot be read, the scan fails because the layout probably changed. Check <code>column_indexes</code>.</p>
+<p><strong>Prices are 1000 times too small or too large.</strong> The number format was guessed per cell. A German
+<code>1.049,00</code> needs <code>"decimal_separator": ","</code>; set it for any catalogue that writes thousands with a dot.
+See <a href="https://github.com/plumbnote/plumbscout/tree/main/examples/currencies"><code>examples/currencies</code></a>.</p>
+<p><strong><code>... price_currency changed from EUR to USD; prices are not comparable</code>.</strong> The currency in a price
+cell changed. This is an alert on purpose: no percentage is calculated across currencies.</p>
+<p><strong><code>warning: no snapshots in ..., but ... has snapshots</code>.</strong> Since 1.2.0, a relative <code>history_dir</code>
+is next to the config file, not in the folder you ran the command from. If those older snapshots
+belong to this config, copy them: <code>plumbscout import-history --config scout.json</code>.</p>
+<p><strong>The same product appears twice with different values.</strong> Exact repeated rows are collapsed with a
+warning. The same key with different values stops the scan: add a column (for example the
+currency) to <code>unique_key_fields</code>.</p>
+<p><strong><code>Interval must be at least 10 seconds</code>.</strong> The <code>watch</code> minimum, to stay polite to suppliers.</p>
+<h2 id="ai-apps-and-mcp">AI apps and MCP</h2>
+<p><strong>The AI app does not list PlumbScout.</strong> Restart the app after <code>plumbscout mcp setup</code>. Check the
+entry with <code>plumbscout mcp setup --client &lt;app&gt; --print</code>; its <code>command</code> must be a Python that has
+PlumbScout installed.</p>
+<p><strong>The Claude Code plugin fails with <code>invalid choice: 'mcp'</code>.</strong> uv started an old cached PlumbScout
+(before 1.2.0, which added <code>mcp</code>). Refresh it once: <code>uvx --refresh plumbscout --version</code>.</p>
+<p><strong>The plugin times out on first start.</strong> The first <code>uvx plumbscout mcp</code> downloads PlumbScout and Qt
+(about 20 seconds). Run <code>uvx plumbscout --version</code> once in a terminal, then restart Claude Code.</p>
+<h2 id="the-desktop-app">The desktop app</h2>
+<p><strong><code>qt.qpa.plugin: Could not load the Qt platform plugin</code></strong> on Linux: install the Qt runtime
+libraries (<code>sudo apt-get install libegl1 libgl1 libxkbcommon0 libdbus-1-3 libfontconfig1 libxcb-cursor0</code>). On a server without a
+display, set <code>QT_QPA_PLATFORM=offscreen</code> (tests do this).</p>
+<p><strong>Turn off the update check.</strong> Help &gt; Check for Updates at Startup, or set
+<code>PLUMBSCOUT_NO_UPDATE_CHECK=1</code>. See <a href="PRIVACY.html">Privacy</a>.</p>
+<h2 id="faq">FAQ</h2>
+<p><strong>Does it work with JavaScript-rendered pages?</strong> PlumbScout reads the HTML the server returns.
+For JS-only pages, save the page from your browser (Ctrl+S) and scan the file, or point it at the
+supplier's static or export URL.</p>
+<p><strong>Can I scrape any website with it?</strong> It is designed for price lists you are permitted to access:
+allowlists, pacing, caching and a 10-second minimum watch interval keep it polite. Respect each
+site's terms.</p>
+<p><strong>Which rows does it read?</strong> Every data row (<code>&lt;tr&gt;</code> with <code>&lt;td&gt;</code> cells) of every <code>&lt;table&gt;</code> on the
+page, nested ones included, that is wide enough for your column mapping. Tables that do not read as
+a catalogue (navigation, layout) are skipped with a warning. Header rows (<code>&lt;thead&gt;</code>, all-<code>&lt;th&gt;</code>
+rows, or a first row whose number columns hold column titles) are skipped automatically, and so
+are single-cell section headings. Cell text has its whitespace collapsed and <code>&lt;br&gt;</code> read as a
+space. If more rows are skipped than in the previous scan and products went missing, the alert says
+so. If the page has several tables that all look like price lists, set <code>table_index</code> to pick one.</p>
+<p><strong>Where is my data?</strong> For the CLI, in <code>.history/</code> (snapshots) and <code>.cache/</code> next to your config,
+or wherever <code>history_dir</code> and <code>cache_dir</code> point. The desktop app, when no config is loaded, keeps
+them in your user data folder (on Windows <code>%APPDATA%\Plumbnote\PlumbScout</code>); before 1.2.0 it
+used the folder it was started from (usually your home folder). If it finds an old
+<code>.history/</code> there, the History tab shows a "Copy Old History Here" button; nothing is copied
+until you click it. UI preferences are stored with Qt <code>QSettings</code>.</p>
+<p>Still stuck? See <a href="https://github.com/plumbnote/plumbscout/blob/main/SUPPORT.md">SUPPORT.md</a>.</p></main><footer>PlumbScout is MIT-licensed open source by <a href="https://plumbnote.com">Plumbnote</a>. <a href="PRIVACY.html">Privacy</a> · <a href="https://github.com/plumbnote/plumbscout/issues">Issues</a></footer></body></html>

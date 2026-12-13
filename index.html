@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PlumbScout - PlumbScout</title><style>
+body{margin:0;font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#1f242b;background:#fbfaf6}
+header{background:#1f242b;padding:12px 24px}header a{color:#f3efd9;margin-right:18px;text-decoration:none;font-size:14px}
+header a.brand{color:#dbcf77;font-weight:700;font-size:16px}main{max-width:860px;margin:0 auto;padding:24px}
+a{color:#7a5d00}pre{background:#1f242b;color:#f3efd9;padding:14px;border-radius:6px;overflow-x:auto}
+code{font-family:Consolas,"SF Mono",monospace;font-size:14px}p code,li code,td code{background:#efe9cf;padding:1px 4px;border-radius:3px}
+table{border-collapse:collapse;margin:16px 0}th,td{border:1px solid #ddd6b8;padding:6px 10px;text-align:left;vertical-align:top}
+th{background:#f1ecd6}img{max-width:100%}blockquote{border-left:4px solid #dbcf77;margin:0;padding:4px 16px;background:#f6f2e0}
+footer{max-width:860px;margin:0 auto;padding:24px;color:#6b6b6b;font-size:14px}
+</style></head><body><header><a class="brand" href="index.html">PlumbScout</a><a href="index.html">Home</a><a href="QUICKSTART.html">Quickstart</a><a href="CONNECT_YOUR_AGENT.html">Connect your agent</a><a href="DESKTOP_APP.html">Desktop app</a><a href="GITHUB_ACTION.html">GitHub Action</a><a href="TROUBLESHOOTING.html">Troubleshooting</a><a href="BENCHMARK.html">Benchmark</a><a href="blog/index.html">Blog</a><a href="https://github.com/plumbnote/plumbscout">GitHub</a></header><main><h1 id="plumbscout">PlumbScout</h1>
+<p>Your supplier changed a price again. PlumbScout noticed.</p>
+<p>PlumbScout watches a supplier's price list (a saved web page with a table, a CSV file, or an
+allowlisted URL) and tells you which products were added, changed or removed, by how much, and
+which of your alert rules fired. It runs on your computer: no account, no cloud, no telemetry.</p>
+<pre><code class="language-sh">pipx install plumbscout
+plumbscout demo
+</code></pre>
+<p><img alt="PlumbScout tour" src="screenshots/tour.gif" /></p>
+<h2 id="start-here">Start here</h2>
+<ul>
+<li><a href="QUICKSTART.html">Quickstart</a>: from install to your first price-change report, step by step.</li>
+<li><a href="CONNECT_YOUR_AGENT.html">Connect your agent</a>: ask Claude, Cursor, VS Code or Codex about your price
+  lists through the PlumbScout MCP server, or install the Claude Code plugin in one step.</li>
+<li><a href="DESKTOP_APP.html">The desktop app</a>: the four screens, the keys, and the <code>?</code> guide.</li>
+</ul>
+<h2 id="guides">Guides</h2>
+<ul>
+<li><a href="WATCH_AND_ALERTS.html">Watch a supplier and get alerted</a>: alert rules, scheduled scans, Slack and Discord.</li>
+<li><a href="REPORTS.html">Reports</a>: HTML, JSON, Markdown, JUnit, CSV and text.</li>
+<li><a href="GITHUB_ACTION.html">GitHub Action</a>: scan on a schedule or check price-list pull requests in CI.</li>
+<li><a href="configuration.html">Config reference</a>: every key of the config file.</li>
+<li><a href="TROUBLESHOOTING.html">Troubleshooting</a>: exit codes, common errors and the FAQ.</li>
+<li><a href="PRIVACY.html">Privacy</a>: every network request PlumbScout can make.</li>
+<li><a href="BENCHMARK.html">Benchmark</a>: how fast it reads and compares price lists, measured.</li>
+<li><a href="https://github.com/plumbnote/plumbscout/tree/main/examples">Examples</a>: runnable folders with data and commands.</li>
+</ul>
+<h2 id="news">News</h2>
+<ul>
+<li><a href="blog/index.html">Blog</a></li>
+</ul>
+<p>PlumbScout is MIT-licensed open source by <a href="https://plumbnote.com">Plumbnote</a>:
+<a href="https://github.com/plumbnote/plumbscout">source on GitHub</a>.</p></main><footer>PlumbScout is MIT-licensed open source by <a href="https://plumbnote.com">Plumbnote</a>. <a href="PRIVACY.html">Privacy</a> · <a href="https://github.com/plumbnote/plumbscout/issues">Issues</a></footer></body></html>

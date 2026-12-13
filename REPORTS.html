@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Reports - PlumbScout</title><style>
+body{margin:0;font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#1f242b;background:#fbfaf6}
+header{background:#1f242b;padding:12px 24px}header a{color:#f3efd9;margin-right:18px;text-decoration:none;font-size:14px}
+header a.brand{color:#dbcf77;font-weight:700;font-size:16px}main{max-width:860px;margin:0 auto;padding:24px}
+a{color:#7a5d00}pre{background:#1f242b;color:#f3efd9;padding:14px;border-radius:6px;overflow-x:auto}
+code{font-family:Consolas,"SF Mono",monospace;font-size:14px}p code,li code,td code{background:#efe9cf;padding:1px 4px;border-radius:3px}
+table{border-collapse:collapse;margin:16px 0}th,td{border:1px solid #ddd6b8;padding:6px 10px;text-align:left;vertical-align:top}
+th{background:#f1ecd6}img{max-width:100%}blockquote{border-left:4px solid #dbcf77;margin:0;padding:4px 16px;background:#f6f2e0}
+footer{max-width:860px;margin:0 auto;padding:24px;color:#6b6b6b;font-size:14px}
+</style></head><body><header><a class="brand" href="index.html">PlumbScout</a><a href="index.html">Home</a><a href="QUICKSTART.html">Quickstart</a><a href="CONNECT_YOUR_AGENT.html">Connect your agent</a><a href="DESKTOP_APP.html">Desktop app</a><a href="GITHUB_ACTION.html">GitHub Action</a><a href="TROUBLESHOOTING.html">Troubleshooting</a><a href="BENCHMARK.html">Benchmark</a><a href="blog/index.html">Blog</a><a href="https://github.com/plumbnote/plumbscout">GitHub</a></header><main><h1 id="reports">Reports</h1>
+<p><code>scan</code>, <code>diff</code> and <code>watch</code> write a report with <code>--report FILE</code>. The file extension picks the format,
+and <code>--report</code> can be given several times:</p>
+<pre><code class="language-sh">plumbscout diff old.html new.html --config scout.json --report changes.html --report changes.json --report changes.md --report junit.xml
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>Extension</th>
+<th>Format</th>
+<th>For</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>.html</code></td>
+<td>Self-contained page: counts, colour-coded table, price deltas and %</td>
+<td>People: open in a browser or attach to an email</td>
+</tr>
+<tr>
+<td><code>.json</code></td>
+<td>Every row with its old and new data, changed fields and price deltas</td>
+<td>Scripts and other tools</td>
+</tr>
+<tr>
+<td><code>.md</code></td>
+<td>GitHub-flavoured Markdown table</td>
+<td>Job summaries, pull request comments, wikis</td>
+</tr>
+<tr>
+<td><code>.xml</code></td>
+<td>JUnit XML: one failing test case per alert rule that fired, one passing case per changed product</td>
+<td>CI test dashboards (GitHub, GitLab, Jenkins, Azure DevOps)</td>
+</tr>
+<tr>
+<td><code>.csv</code></td>
+<td>One row per change</td>
+<td>Spreadsheets</td>
+</tr>
+<tr>
+<td><code>.txt</code></td>
+<td>The same text the terminal shows</td>
+<td>Logs and email bodies</td>
+</tr>
+</tbody>
+</table>
+<p>Reports are written before the snapshot is saved and before anything is printed: if a report cannot
+be written, the scan fails (exit 3) and the change is reported again next time.</p>
+<p>Scraped text is never trusted: HTML reports escape everything, Markdown neutralises links and
+markup, CSV cells that start like a spreadsheet formula are made inert, and the JUnit file drops
+characters XML cannot hold.</p>
+<h2 id="junit-in-ci">JUnit in CI</h2>
+<p>The JUnit report passes when no alert rule fired. With an alert:</p>
+<pre><code class="language-xml">&lt;testsuite name=&quot;PlumbScout price changes&quot; tests=&quot;4&quot; failures=&quot;2&quot; errors=&quot;0&quot;&gt;
+  &lt;testcase classname=&quot;plumbscout.alerts&quot; name=&quot;max_removed_count&quot;&gt;&lt;failure type=&quot;critical&quot; message=&quot;1 item(s) removed (threshold: &amp;gt;= 1): A-400&quot;&gt;...&lt;/failure&gt;&lt;/testcase&gt;
+  &lt;testcase classname=&quot;plumbscout.alerts&quot; name=&quot;max_price_increase_pct&quot;&gt;&lt;failure type=&quot;critical&quot; message=&quot;A-200.price increased by +24.00% (threshold: &amp;gt;= +10.0%)&quot;&gt;...&lt;/failure&gt;&lt;/testcase&gt;
+  &lt;testcase classname=&quot;plumbscout.changed&quot; name=&quot;A-200&quot;/&gt;
+  &lt;testcase classname=&quot;plumbscout.removed&quot; name=&quot;A-400&quot;/&gt;
+&lt;/testsuite&gt;
+</code></pre>
+<p>Try it with <a href="https://github.com/plumbnote/plumbscout/tree/main/examples/junit-for-ci"><code>examples/junit-for-ci</code></a>.
+The <a href="GITHUB_ACTION.html">GitHub Action</a> writes all four main formats on every run.</p>
+<h2 id="from-the-desktop-app">From the desktop app</h2>
+<p>The Price Diff screen has Export Diff JSON, CSV, Markdown and HTML buttons, and the History screen
+exports every snapshot as JSON or CSV. From the command line: <code>plumbscout history --config scout.json --json</code>
+or <code>--csv</code>.</p></main><footer>PlumbScout is MIT-licensed open source by <a href="https://plumbnote.com">Plumbnote</a>. <a href="PRIVACY.html">Privacy</a> · <a href="https://github.com/plumbnote/plumbscout/issues">Issues</a></footer></body></html>

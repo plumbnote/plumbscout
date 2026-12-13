@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Privacy - PlumbScout</title><style>
+body{margin:0;font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#1f242b;background:#fbfaf6}
+header{background:#1f242b;padding:12px 24px}header a{color:#f3efd9;margin-right:18px;text-decoration:none;font-size:14px}
+header a.brand{color:#dbcf77;font-weight:700;font-size:16px}main{max-width:860px;margin:0 auto;padding:24px}
+a{color:#7a5d00}pre{background:#1f242b;color:#f3efd9;padding:14px;border-radius:6px;overflow-x:auto}
+code{font-family:Consolas,"SF Mono",monospace;font-size:14px}p code,li code,td code{background:#efe9cf;padding:1px 4px;border-radius:3px}
+table{border-collapse:collapse;margin:16px 0}th,td{border:1px solid #ddd6b8;padding:6px 10px;text-align:left;vertical-align:top}
+th{background:#f1ecd6}img{max-width:100%}blockquote{border-left:4px solid #dbcf77;margin:0;padding:4px 16px;background:#f6f2e0}
+footer{max-width:860px;margin:0 auto;padding:24px;color:#6b6b6b;font-size:14px}
+</style></head><body><header><a class="brand" href="index.html">PlumbScout</a><a href="index.html">Home</a><a href="QUICKSTART.html">Quickstart</a><a href="CONNECT_YOUR_AGENT.html">Connect your agent</a><a href="DESKTOP_APP.html">Desktop app</a><a href="GITHUB_ACTION.html">GitHub Action</a><a href="TROUBLESHOOTING.html">Troubleshooting</a><a href="BENCHMARK.html">Benchmark</a><a href="blog/index.html">Blog</a><a href="https://github.com/plumbnote/plumbscout">GitHub</a></header><main><h1 id="privacy">Privacy</h1>
+<p>PlumbScout runs on your computer. It has no account, no cloud service and no telemetry: it never
+sends usage data, crash reports or identifiers anywhere. This page lists every network request it
+can make. Nothing else leaves your computer.</p>
+<h2 id="requests-plumbscout-makes">Requests PlumbScout makes</h2>
+<table>
+<thead>
+<tr>
+<th>When</th>
+<th>To</th>
+<th>What is sent</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>You <code>scan</code>, <code>diff</code> or <code>watch</code> a URL, or scan a URL in the desktop app</td>
+<td>Only the domains in your config's <code>allowlist</code> (empty by default, which blocks all network access)</td>
+<td>A <code>GET</code> of that URL with <code>User-Agent: PlumbScout/&lt;version&gt;</code>. Redirects are checked against the allowlist before they are followed. Local and private network addresses are refused unless you set <code>allow_private_hosts</code></td>
+</tr>
+<tr>
+<td>You pass <code>--webhook URL</code> to <code>watch</code></td>
+<td>That URL (<code>https://</code> only, <code>http://</code> only for localhost)</td>
+<td>A JSON <code>POST</code> with the change counts, alerts and the catalogue URL with any credentials and query string removed</td>
+</tr>
+<tr>
+<td>The desktop app starts (unless turned off), or you run <code>plumbscout check-update</code></td>
+<td><code>api.github.com</code></td>
+<td>One <code>GET https://api.github.com/repos/plumbnote/plumbscout/releases/latest</code> with <code>User-Agent: plumbscout-updater</code>. No token, cookie, identifier or usage data. Redirects off api.github.com are refused. Nothing is downloaded: the app only shows a message in the status bar when a newer release exists</td>
+</tr>
+<tr>
+<td>You run a one-line installer</td>
+<td>GitHub (the installer and source archive) and PyPI (dependencies)</td>
+<td>Ordinary downloads by pip, pipx or uv</td>
+</tr>
+</tbody>
+</table>
+<p>GitHub sees your IP address for the update check, as for any request; its privacy statement
+applies to that request.</p>
+<h2 id="turning-the-update-check-off">Turning the update check off</h2>
+<ul>
+<li>Desktop app: Help &gt; Check for Updates at Startup.</li>
+<li>Anywhere: set the environment variable <code>PLUMBSCOUT_NO_UPDATE_CHECK=1</code>. Then the desktop app never
+  checks and <code>plumbscout check-update</code> only says checks are turned off.</li>
+</ul>
+<p>The command-line tools (<code>scan</code>, <code>diff</code>, <code>watch</code>, <code>mcp</code>, ...) never check for updates by themselves.
+The update check runs on a background thread, so the app never waits for it, and it stays silent
+when you are offline.</p>
+<h2 id="what-stays-on-your-computer">What stays on your computer</h2>
+<ul>
+<li>Snapshots (<code>history_dir</code>), the page cache (<code>cache_dir</code>) and reports: where your config says, by
+  default next to the config file.</li>
+<li>Desktop app preferences: Qt <code>QSettings</code> (on Windows, the registry under <code>HKEY_CURRENT_USER\Software\Plumbnote\PlumbScout</code>).</li>
+<li>The MCP server (<code>plumbscout mcp</code>) reads the files your AI app names. It makes no network request
+  at all; your AI app decides what it sends to its own provider.</li>
+<li>PlumbCenter provider sync only reads <code>~/.plumbnote/providers.json</code> and <code>settings.json</code>.</li>
+</ul>
+<p>No AI model or third-party service is ever called by PlumbScout.</p></main><footer>PlumbScout is MIT-licensed open source by <a href="https://plumbnote.com">Plumbnote</a>. <a href="PRIVACY.html">Privacy</a> · <a href="https://github.com/plumbnote/plumbscout/issues">Issues</a></footer></body></html>

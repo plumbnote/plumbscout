@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Benchmark - PlumbScout</title><style>
+body{margin:0;font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#1f242b;background:#fbfaf6}
+header{background:#1f242b;padding:12px 24px}header a{color:#f3efd9;margin-right:18px;text-decoration:none;font-size:14px}
+header a.brand{color:#dbcf77;font-weight:700;font-size:16px}main{max-width:860px;margin:0 auto;padding:24px}
+a{color:#7a5d00}pre{background:#1f242b;color:#f3efd9;padding:14px;border-radius:6px;overflow-x:auto}
+code{font-family:Consolas,"SF Mono",monospace;font-size:14px}p code,li code,td code{background:#efe9cf;padding:1px 4px;border-radius:3px}
+table{border-collapse:collapse;margin:16px 0}th,td{border:1px solid #ddd6b8;padding:6px 10px;text-align:left;vertical-align:top}
+th{background:#f1ecd6}img{max-width:100%}blockquote{border-left:4px solid #dbcf77;margin:0;padding:4px 16px;background:#f6f2e0}
+footer{max-width:860px;margin:0 auto;padding:24px;color:#6b6b6b;font-size:14px}
+</style></head><body><header><a class="brand" href="index.html">PlumbScout</a><a href="index.html">Home</a><a href="QUICKSTART.html">Quickstart</a><a href="CONNECT_YOUR_AGENT.html">Connect your agent</a><a href="DESKTOP_APP.html">Desktop app</a><a href="GITHUB_ACTION.html">GitHub Action</a><a href="TROUBLESHOOTING.html">Troubleshooting</a><a href="BENCHMARK.html">Benchmark</a><a href="blog/index.html">Blog</a><a href="https://github.com/plumbnote/plumbscout">GitHub</a></header><main><h1 id="benchmark">Benchmark</h1>
+<p>How long PlumbScout takes to read and compare price lists of different sizes. These are numbers
+from one real run, not estimates; the raw results are in
+<a href="benchmark/2026-12-13-windows.json"><code>benchmark/2026-12-13-windows.json</code></a>.</p>
+<h2 id="results-2026-12-13">Results (2026-12-13)</h2>
+<p>Reading a price list (parsing the table and checking every row) and comparing it with the previous
+one, in milliseconds, median of 5 runs:</p>
+<table>
+<thead>
+<tr>
+<th style="text-align: right;">Products</th>
+<th>Format</th>
+<th style="text-align: right;">Read</th>
+<th style="text-align: right;">Compare</th>
+<th>Added / changed / removed</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align: right;">1,000</td>
+<td>CSV</td>
+<td style="text-align: right;">57</td>
+<td style="text-align: right;">9</td>
+<td>10 / 61 / 10</td>
+</tr>
+<tr>
+<td style="text-align: right;">1,000</td>
+<td>HTML</td>
+<td style="text-align: right;">48</td>
+<td style="text-align: right;">9</td>
+<td>10 / 61 / 10</td>
+</tr>
+<tr>
+<td style="text-align: right;">10,000</td>
+<td>CSV</td>
+<td style="text-align: right;">385</td>
+<td style="text-align: right;">116</td>
+<td>100 / 513 / 99</td>
+</tr>
+<tr>
+<td style="text-align: right;">10,000</td>
+<td>HTML</td>
+<td style="text-align: right;">313</td>
+<td style="text-align: right;">59</td>
+<td>100 / 513 / 99</td>
+</tr>
+<tr>
+<td style="text-align: right;">50,000</td>
+<td>CSV</td>
+<td style="text-align: right;">1,953</td>
+<td style="text-align: right;">350</td>
+<td>500 / 2,491 / 490</td>
+</tr>
+<tr>
+<td style="text-align: right;">50,000</td>
+<td>HTML</td>
+<td style="text-align: right;">2,148</td>
+<td style="text-align: right;">417</td>
+<td>500 / 2,491 / 490</td>
+</tr>
+</tbody>
+</table>
+<p>Whole commands, as a user runs them (including starting Python), median of 5 runs:</p>
+<table>
+<thead>
+<tr>
+<th>Command</th>
+<th style="text-align: right;">Time</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>plumbscout --version</code></td>
+<td style="text-align: right;">0.86 s</td>
+</tr>
+<tr>
+<td><code>plumbscout diff</code> of two 10,000-product CSV files</td>
+<td style="text-align: right;">1.40 s</td>
+</tr>
+<tr>
+<td><code>plumbscout diff</code> of two 50,000-product HTML pages</td>
+<td style="text-align: right;">3.62 s</td>
+</tr>
+<tr>
+<td><code>plumbscout mcp</code>: start and answer <code>initialize</code></td>
+<td style="text-align: right;">0.69 s</td>
+</tr>
+</tbody>
+</table>
+<p>In short: a typical supplier list of a few thousand products is read and compared in well under a
+second; 50,000 products take a few seconds. Time grows roughly linearly with the number of rows.
+Comparing is much cheaper than reading.</p>
+<h2 id="method">Method</h2>
+<ul>
+<li><code>python scripts/benchmark.py --repeat 5 --out docs/benchmark/2026-12-13-windows.json</code>, from this
+  repository at the commit that added this page (PlumbScout 1.2.0 plus the unreleased changes
+  listed under "Unreleased" in the changelog).</li>
+<li>The price lists are synthetic and seeded, so every run uses the same data: N products with a SKU
+  and a price, then a copy in which about 5% of the prices change, 1% of the products are removed
+  and 1% are added. CSV files have a header row; HTML pages are one table with a header row.</li>
+<li>"Read" is the extraction engine on the new list (<code>diff_service._extract</code>); "Compare" is
+  <code>compute_detailed_diff</code> on the two record lists. Both run in-process with the default config
+  (SKU in column 0, price in column 1), timed with <code>time.perf_counter</code>.</li>
+<li>The command rows run <code>python -m plumbscout ...</code> as a subprocess, so they include starting Python
+  and importing PlumbScout. Nothing touches the network.</li>
+</ul>
+<h2 id="machine">Machine</h2>
+<ul>
+<li>Laptop: 13th Gen Intel Core i7-13700H (14 cores, 20 threads), 32 GB RAM.</li>
+<li>Windows 11 Pro (build 26300), Python 3.11.8, PySide6 from PyPI.</li>
+<li>Not an isolated benchmark machine: other applications were running, so single runs vary
+  noticeably (an earlier single-run pass differed by up to half on the compare step). Compare
+  results from the same machine only.</li>
+</ul>
+<h2 id="run-it-yourself">Run it yourself</h2>
+<pre><code class="language-sh">pip install -e &quot;.[dev]&quot;
+python scripts/benchmark.py
+</code></pre>
+<p>It prints the same tables and your machine's details. Add <code>--out results.json</code> to keep the raw numbers.</p></main><footer>PlumbScout is MIT-licensed open source by <a href="https://plumbnote.com">Plumbnote</a>. <a href="PRIVACY.html">Privacy</a> · <a href="https://github.com/plumbnote/plumbscout/issues">Issues</a></footer></body></html>

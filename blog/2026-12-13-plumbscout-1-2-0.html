@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PlumbScout 1.2.0: your AI assistant can read your price lists - PlumbScout</title><style>
+body{margin:0;font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#1f242b;background:#fbfaf6}
+header{background:#1f242b;padding:12px 24px}header a{color:#f3efd9;margin-right:18px;text-decoration:none;font-size:14px}
+header a.brand{color:#dbcf77;font-weight:700;font-size:16px}main{max-width:860px;margin:0 auto;padding:24px}
+a{color:#7a5d00}pre{background:#1f242b;color:#f3efd9;padding:14px;border-radius:6px;overflow-x:auto}
+code{font-family:Consolas,"SF Mono",monospace;font-size:14px}p code,li code,td code{background:#efe9cf;padding:1px 4px;border-radius:3px}
+table{border-collapse:collapse;margin:16px 0}th,td{border:1px solid #ddd6b8;padding:6px 10px;text-align:left;vertical-align:top}
+th{background:#f1ecd6}img{max-width:100%}blockquote{border-left:4px solid #dbcf77;margin:0;padding:4px 16px;background:#f6f2e0}
+footer{max-width:860px;margin:0 auto;padding:24px;color:#6b6b6b;font-size:14px}
+</style></head><body><header><a class="brand" href="../index.html">PlumbScout</a><a href="../index.html">Home</a><a href="../QUICKSTART.html">Quickstart</a><a href="../CONNECT_YOUR_AGENT.html">Connect your agent</a><a href="../DESKTOP_APP.html">Desktop app</a><a href="../GITHUB_ACTION.html">GitHub Action</a><a href="../TROUBLESHOOTING.html">Troubleshooting</a><a href="../BENCHMARK.html">Benchmark</a><a href="../blog/index.html">Blog</a><a href="https://github.com/plumbnote/plumbscout">GitHub</a></header><main><h1 id="plumbscout-120-your-ai-assistant-can-read-your-price-lists">PlumbScout 1.2.0: your AI assistant can read your price lists</h1>
+<p>PlumbScout 1.2.0 is out, on <a href="https://pypi.org/project/plumbscout/">PyPI</a> and as a standalone
+Windows exe on the <a href="https://github.com/plumbnote/plumbscout/releases/tag/v1.2.0">release page</a>.</p>
+<pre><code class="language-sh">pipx install plumbscout
+plumbscout demo
+</code></pre>
+<h2 id="ask-claude-what-your-supplier-changed">Ask Claude what your supplier changed</h2>
+<p><code>plumbscout mcp</code> is a local MCP server, and <code>plumbscout mcp setup --client claude-desktop</code> (or
+<code>cursor</code>, <code>gemini</code>, <code>vscode</code>, <code>claude-code</code>, <code>codex</code>, <code>opencode</code>) connects it in one command. Your
+assistant can then read a saved price list, compare two of them, or summarise a supplier's
+snapshot history. The tools only read files on your computer: none fetches a URL, sends a webhook
+or writes to your history. <code>plumbscout skill install</code> adds a Claude skill that tells Claude how to
+use them, including never to report a price a tool did not return. See
+<a href="../CONNECT_YOUR_AGENT.html">Connect your agent</a>.</p>
+<h2 id="a-demo-that-needs-nothing">A demo that needs nothing</h2>
+<p><code>plumbscout demo</code> compares two bundled sample price lists with the real engine in about a second:
+no account, config or network. It raises the alerts, writes every report format, and shows what
+happens when the supplier's site goes down.</p>
+<h2 id="a-broken-page-is-never-everything-was-removed">A broken page is never "everything was removed"</h2>
+<p>A scan in which more than half of the known products vanish is now refused and nothing is saved:
+that is almost always a redesigned page, not a supplier dropping their range.
+<code>--allow-mass-removal</code> accepts it when it is real. Hosts on your own network are refused unless
+you allow them, and <code>watch</code> always fetches the live page.</p>
+<h2 id="prices-as-suppliers-write-them">Prices as suppliers write them</h2>
+<p>Price cells may carry a currency (<code>€24.00</code>, <code>24,00 EUR</code>, <code>USD 1,299.50</code>); a change of currency is
+an alert, never "0%". <code>decimal_separator</code> removes the guessing for catalogues that write
+<code>1.049,00</code>. A row with <code>POA</code> in the price is skipped with a warning instead of failing the scan.
+CSV files work everywhere HTML pages do, and <code>plumbscout diff OLD NEW</code> compares two files without
+any history.</p>
+<h2 id="upgrading">Upgrading</h2>
+<p>Python 3.11 or later is required. History is never deleted unless you set <code>keep_snapshots</code> or
+<code>--keep</code>. A relative <code>history_dir</code> now follows the config file, not the folder you ran the command
+from: if you scanned from elsewhere, <code>plumbscout import-history --config scout.json</code> copies the old
+snapshots across. Exit codes follow the Plumbnote convention: <code>1</code> only for an alert with
+<code>--fail-on-alert</code>, <code>2</code> for something you can fix, <code>3</code> for the network or disk.</p>
+<p>Everything else is in the <a href="https://github.com/plumbnote/plumbscout/blob/main/CHANGELOG.md">changelog</a>.</p></main><footer>PlumbScout is MIT-licensed open source by <a href="https://plumbnote.com">Plumbnote</a>. <a href="../PRIVACY.html">Privacy</a> · <a href="https://github.com/plumbnote/plumbscout/issues">Issues</a></footer></body></html>

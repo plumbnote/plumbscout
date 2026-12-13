@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Watch a supplier and get alerted - PlumbScout</title><style>
+body{margin:0;font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#1f242b;background:#fbfaf6}
+header{background:#1f242b;padding:12px 24px}header a{color:#f3efd9;margin-right:18px;text-decoration:none;font-size:14px}
+header a.brand{color:#dbcf77;font-weight:700;font-size:16px}main{max-width:860px;margin:0 auto;padding:24px}
+a{color:#7a5d00}pre{background:#1f242b;color:#f3efd9;padding:14px;border-radius:6px;overflow-x:auto}
+code{font-family:Consolas,"SF Mono",monospace;font-size:14px}p code,li code,td code{background:#efe9cf;padding:1px 4px;border-radius:3px}
+table{border-collapse:collapse;margin:16px 0}th,td{border:1px solid #ddd6b8;padding:6px 10px;text-align:left;vertical-align:top}
+th{background:#f1ecd6}img{max-width:100%}blockquote{border-left:4px solid #dbcf77;margin:0;padding:4px 16px;background:#f6f2e0}
+footer{max-width:860px;margin:0 auto;padding:24px;color:#6b6b6b;font-size:14px}
+</style></head><body><header><a class="brand" href="index.html">PlumbScout</a><a href="index.html">Home</a><a href="QUICKSTART.html">Quickstart</a><a href="CONNECT_YOUR_AGENT.html">Connect your agent</a><a href="DESKTOP_APP.html">Desktop app</a><a href="GITHUB_ACTION.html">GitHub Action</a><a href="TROUBLESHOOTING.html">Troubleshooting</a><a href="BENCHMARK.html">Benchmark</a><a href="blog/index.html">Blog</a><a href="https://github.com/plumbnote/plumbscout">GitHub</a></header><main><h1 id="watch-a-supplier-and-get-alerted">Watch a supplier and get alerted</h1>
+<h2 id="alert-rules">Alert rules</h2>
+<p>A rule fires when a scan or diff finds a change past its threshold:</p>
+<table>
+<thead>
+<tr>
+<th>Rule</th>
+<th>Config key (<code>"alerts"</code> block)</th>
+<th>Flag</th>
+<th>Default</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Price rose by at least N%</td>
+<td><code>max_price_increase_pct</code></td>
+<td><code>--max-rise N</code></td>
+<td>10</td>
+</tr>
+<tr>
+<td>Price dropped by at least N%</td>
+<td><code>max_price_decrease_pct</code></td>
+<td><code>--max-drop N</code></td>
+<td>20</td>
+</tr>
+<tr>
+<td>At least N products removed</td>
+<td><code>max_removed_count</code></td>
+<td><code>--max-removed N</code></td>
+<td>1</td>
+</tr>
+<tr>
+<td>At least N products added</td>
+<td><code>max_added_count</code></td>
+<td><code>--max-added N</code></td>
+<td>off</td>
+</tr>
+</tbody>
+</table>
+<p><code>null</code> in the config or <code>0</code> on the command line turns a rule off. Flags override the config for one
+run. Three alerts are always on: a currency change in a price cell, a price that disappears, and a
+scan in which more than half of the known products (at least 5) change price at once (usually a
+currency or VAT switch, or a shifted column).</p>
+<pre><code class="language-json">{
+  &quot;alerts&quot;: {
+    &quot;max_price_increase_pct&quot;: 10,
+    &quot;max_price_decrease_pct&quot;: 20,
+    &quot;max_removed_count&quot;: 1,
+    &quot;max_added_count&quot;: null
+  }
+}
+</code></pre>
+<p>Alerts print as <code>ALERT [critical] ...</code> or <code>ALERT [warning] ...</code> on stderr. They change the exit code
+only with <code>--fail-on-alert</code> (exit <code>1</code>), so a script or CI job can stop on them.</p>
+<h2 id="scan-on-a-schedule-with-watch">Scan on a schedule with <code>watch</code></h2>
+<pre><code class="language-sh">plumbscout watch https://supplier.example.com/prices --config scout.json --every 6h --max-rise 5 --webhook https://hooks.slack.com/services/XXX
+</code></pre>
+<ul>
+<li><code>--every</code> takes <code>30s</code>, <code>15m</code>, <code>6h</code> or <code>1d</code>; the minimum is 10 seconds.</li>
+<li><code>--max-runs N</code> stops after N scans (cron or CI); without it, <code>watch</code> runs until Ctrl-C (exit 130).</li>
+<li><code>--fail-on-alert</code> stops at the first alert and exits <code>1</code>.</li>
+<li><code>--report latest.md</code> rewrites the report after every run; repeat <code>--report</code> for several formats.</li>
+<li><code>--keep N</code> keeps only the newest N snapshots (default: keep all).</li>
+<li><code>scan</code> and <code>watch</code> always fetch the live page. <code>--offline</code> re-reads the cached copy instead.</li>
+</ul>
+<p>Each run prints one line, for example
+<code>[2026-12-13T06:00:00+00:00] run 1: added=0 changed=2 removed=0 alerts=1 (webhook sent)</code>.</p>
+<h2 id="webhooks-slack-discord-anything-that-takes-json">Webhooks (Slack, Discord, anything that takes JSON)</h2>
+<p><code>--webhook URL</code> posts to Slack, Discord or any JSON receiver. The payload carries <code>text</code> (Slack),
+<code>content</code> (Discord) and structured <code>counts</code> and <code>alerts</code>. <code>--notify-on alerts|changes|always</code>
+(default <code>alerts</code>) sets when it fires.</p>
+<ul>
+<li>Webhooks must be <code>https://</code> (<code>http://</code> only for localhost), may not point at private addresses,
+  and redirects are not followed. Keep the URL out of committed files: it is a secret.</li>
+<li>If a scan fails (site down, layout changed), the webhook gets one "scan FAILED" message and one
+  more when it works again, whatever <code>--notify-on</code> says.</li>
+<li>A change whose webhook could not be delivered is not saved, so the next run reports it again.</li>
+</ul>
+<h2 id="without-a-computer-that-stays-on">Without a computer that stays on</h2>
+<p>Run the scan on GitHub's servers every morning with the <a href="GITHUB_ACTION.html">GitHub Action</a>, or put
+<code>plumbscout scan ... --fail-on-alert</code> in cron or Windows Task Scheduler: it exits <code>1</code> on an alert,
+<code>2</code> when the input or config needs fixing, and <code>3</code> when the network or disk failed.</p></main><footer>PlumbScout is MIT-licensed open source by <a href="https://plumbnote.com">Plumbnote</a>. <a href="PRIVACY.html">Privacy</a> · <a href="https://github.com/plumbnote/plumbscout/issues">Issues</a></footer></body></html>

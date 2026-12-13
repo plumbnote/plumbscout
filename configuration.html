@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PlumbScout config reference - PlumbScout</title><style>
+body{margin:0;font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#1f242b;background:#fbfaf6}
+header{background:#1f242b;padding:12px 24px}header a{color:#f3efd9;margin-right:18px;text-decoration:none;font-size:14px}
+header a.brand{color:#dbcf77;font-weight:700;font-size:16px}main{max-width:860px;margin:0 auto;padding:24px}
+a{color:#7a5d00}pre{background:#1f242b;color:#f3efd9;padding:14px;border-radius:6px;overflow-x:auto}
+code{font-family:Consolas,"SF Mono",monospace;font-size:14px}p code,li code,td code{background:#efe9cf;padding:1px 4px;border-radius:3px}
+table{border-collapse:collapse;margin:16px 0}th,td{border:1px solid #ddd6b8;padding:6px 10px;text-align:left;vertical-align:top}
+th{background:#f1ecd6}img{max-width:100%}blockquote{border-left:4px solid #dbcf77;margin:0;padding:4px 16px;background:#f6f2e0}
+footer{max-width:860px;margin:0 auto;padding:24px;color:#6b6b6b;font-size:14px}
+</style></head><body><header><a class="brand" href="index.html">PlumbScout</a><a href="index.html">Home</a><a href="QUICKSTART.html">Quickstart</a><a href="CONNECT_YOUR_AGENT.html">Connect your agent</a><a href="DESKTOP_APP.html">Desktop app</a><a href="GITHUB_ACTION.html">GitHub Action</a><a href="TROUBLESHOOTING.html">Troubleshooting</a><a href="BENCHMARK.html">Benchmark</a><a href="blog/index.html">Blog</a><a href="https://github.com/plumbnote/plumbscout">GitHub</a></header><main><h1 id="plumbscout-config-reference">PlumbScout config reference</h1>
+<p>A config is one JSON file. <code>plumbscout templates ID &gt; scout.json</code> writes a ready one; <code>plumbscout init</code> prints the defaults. The JSON Schema is <code>config.schema.json</code> next to this file (MCP resource <code>plumbscout://schema/config</code>).</p>
+<pre><code class="language-json">{
+  &quot;schema&quot;: {&quot;sku&quot;: &quot;str&quot;, &quot;name&quot;: &quot;str&quot;, &quot;price&quot;: &quot;decimal&quot;},
+  &quot;required_fields&quot;: [&quot;sku&quot;, &quot;price&quot;],
+  &quot;price_fields&quot;: [&quot;price&quot;],
+  &quot;unique_key_fields&quot;: [&quot;sku&quot;],
+  &quot;column_indexes&quot;: {&quot;sku&quot;: 0, &quot;name&quot;: 1, &quot;price&quot;: 2},
+  &quot;decimal_separator&quot;: null,
+  &quot;allowlist&quot;: [&quot;supplier.example.com&quot;],
+  &quot;max_redirects&quot;: 5,
+  &quot;pacing_delay&quot;: 1.0,
+  &quot;cache_dir&quot;: &quot;.cache&quot;,
+  &quot;history_dir&quot;: &quot;.history&quot;,
+  &quot;keep_snapshots&quot;: 0,
+  &quot;table_index&quot;: null,
+  &quot;timeout&quot;: 30,
+  &quot;max_response_bytes&quot;: 10485760,
+  &quot;allow_private_hosts&quot;: false,
+  &quot;alerts&quot;: {&quot;max_price_increase_pct&quot;: 10, &quot;max_price_decrease_pct&quot;: 20, &quot;max_removed_count&quot;: 1}
+}
+</code></pre>
+<ul>
+<li><code>unique_key_fields</code> can be composite, for example <code>["sku", "currency"]</code>.</li>
+<li>An <strong>empty <code>allowlist</code> blocks all network access</strong>. Local files always work.</li>
+<li>Prices are parsed as <code>Decimal</code>, so there are no floating-point surprises in deltas. Percentages
+  are rounded half-up to two places.</li>
+<li>Price cells may carry a known currency symbol or an ISO 4217 code: <code>€24.00</code>, <code>24,00 EUR</code>,
+  <code>USD 1,299.50</code>. The currency is stored as <code>&lt;field&gt;_currency</code>; if it changes, the row is flagged
+  and no percentage is calculated across currencies. Any other text in a price cell (<code>POA</code>,
+  <code>12.50 net</code>) is never guessed: that row is skipped with a warning and the rest of the table is
+  read. If half or more of the rows cannot be read, the scan fails (the layout probably changed).</li>
+<li><strong>Number format.</strong> Set <code>"decimal_separator": ","</code> or <code>"."</code> when you know the supplier's
+  convention; the other character then only groups thousands and anything that contradicts it is
+  an error. Without it PlumbScout infers per cell, and that guess has limits: with both <code>,</code> and
+  <code>.</code> the last one is the decimal separator; a lone comma before exactly three digits groups
+  thousands (<code>1,299</code> is 1299) unless the whole part is zero (<code>0,125</code> is 0.125); a lone dot is
+  always a decimal point, so a German <code>1.049</code> (one thousand and forty-nine) is read as 1.049.
+  Set the option for any catalogue that writes thousands with a dot.</li>
+<li>A price field that is not in <code>required_fields</code> may be empty: the row is kept and you get a
+  "price is no longer listed" alert when a price disappears.</li>
+<li>Relative <code>cache_dir</code> and <code>history_dir</code> are resolved against the <strong>config file's folder</strong>, not
+  the folder you run the command from. Before 1.2.0 they followed the working directory: if you
+  ran scans from another folder, PlumbScout warns and names both folders; run
+  <code>plumbscout import-history --config F</code> to copy the old snapshots next to the config (or set an
+  absolute path).</li>
+<li><code>keep_snapshots</code> (default <code>0</code>, keep every snapshot): when set to N, each save deletes the oldest
+  snapshots beyond the newest N. <code>scan --keep N</code> and <code>watch --keep N</code> override it for one run.
+  PlumbScout never deletes history unless you set one of these.</li>
+<li><code>table_index</code> (0-based, counting nested tables in document order) reads only that table.</li>
+<li>Allowlist entries are normalised: case, a trailing dot, a pasted <code>https://</code> URL or path, and
+  internationalised names (<code>bücher.example</code> = <code>xn--bcher-kva.example</code>) all match.</li>
+<li>A bare <code>$</code> is read as USD. Prefixed dollars such as <code>C$</code>, <code>A$</code>, <code>R$</code> and <code>US$</code> map to their own
+  currency codes.</li>
+<li>Config values are type-checked: a wrong type (<code>"enabled": "false"</code>, a list where a mapping is
+  expected, a negative threshold) is an error that names the key, never silently ignored.</li>
+<li>Use one <code>history_dir</code> per supplier. Two catalogues sharing a history would be compared with
+  each other (PlumbScout refuses that as a mass removal).</li>
+<li>Duplicate rows: exact repeats are collapsed with a warning. The same key with different values
+  stops the scan and asks you to add a column to <code>unique_key_fields</code>.</li>
+<li><code>timeout</code> (seconds) applies to each network operation and to the whole download;
+  <code>max_response_bytes</code> caps its size. <code>allow_private_hosts</code> must be
+  <code>true</code> to scan a server on your own network (see Security).</li>
+</ul>
+<h2 id="alert-rules">Alert rules</h2>
+<p><code>alerts.max_price_increase_pct</code> and <code>alerts.max_price_decrease_pct</code> are percentages, <code>max_removed_count</code> and <code>max_added_count</code> are numbers of products. <code>null</code> or <code>0</code> switches a rule off. A currency change, a price that disappears, and a scan in which more than half of the known products (at least 5) change price always raise an alert. The CLI flags <code>--max-rise</code>, <code>--max-drop</code>, <code>--max-removed</code> and <code>--max-added</code> override the config for one run.</p></main><footer>PlumbScout is MIT-licensed open source by <a href="https://plumbnote.com">Plumbnote</a>. <a href="PRIVACY.html">Privacy</a> · <a href="https://github.com/plumbnote/plumbscout/issues">Issues</a></footer></body></html>

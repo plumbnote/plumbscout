@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>The desktop app - PlumbScout</title><style>
+body{margin:0;font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#1f242b;background:#fbfaf6}
+header{background:#1f242b;padding:12px 24px}header a{color:#f3efd9;margin-right:18px;text-decoration:none;font-size:14px}
+header a.brand{color:#dbcf77;font-weight:700;font-size:16px}main{max-width:860px;margin:0 auto;padding:24px}
+a{color:#7a5d00}pre{background:#1f242b;color:#f3efd9;padding:14px;border-radius:6px;overflow-x:auto}
+code{font-family:Consolas,"SF Mono",monospace;font-size:14px}p code,li code,td code{background:#efe9cf;padding:1px 4px;border-radius:3px}
+table{border-collapse:collapse;margin:16px 0}th,td{border:1px solid #ddd6b8;padding:6px 10px;text-align:left;vertical-align:top}
+th{background:#f1ecd6}img{max-width:100%}blockquote{border-left:4px solid #dbcf77;margin:0;padding:4px 16px;background:#f6f2e0}
+footer{max-width:860px;margin:0 auto;padding:24px;color:#6b6b6b;font-size:14px}
+</style></head><body><header><a class="brand" href="index.html">PlumbScout</a><a href="index.html">Home</a><a href="QUICKSTART.html">Quickstart</a><a href="CONNECT_YOUR_AGENT.html">Connect your agent</a><a href="DESKTOP_APP.html">Desktop app</a><a href="GITHUB_ACTION.html">GitHub Action</a><a href="TROUBLESHOOTING.html">Troubleshooting</a><a href="BENCHMARK.html">Benchmark</a><a href="blog/index.html">Blog</a><a href="https://github.com/plumbnote/plumbscout">GitHub</a></header><main><h1 id="the-desktop-app">The desktop app</h1>
+<pre><code class="language-sh">plumbscout gui
+</code></pre>
+<p>Also <code>plumbscout-gui</code>, the Start Menu shortcut the Windows installer adds, or <code>PlumbScout.exe</code>.
+The app is native Qt 6: no embedded browser and no local web server. Scans run on a background
+thread, so a slow supplier never freezes the window.</p>
+<h2 id="the-guide">The guide</h2>
+<p>Press <code>?</code> or <code>F1</code> (Help &gt; Guide and Tours) for guided tours of each screen. Picking a tour switches
+to the screen it explains; Back and Next step through it. The same tours are in the terminal:</p>
+<pre><code class="language-sh">plumbscout guide --list
+plumbscout guide schema
+</code></pre>
+<h2 id="the-four-screens">The four screens</h2>
+<table>
+<thead>
+<tr>
+<th>Screen</th>
+<th>What you do there</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1. Schema</td>
+<td>Load a saved page (Load HTML File) or the demo (Load Demo), Inspect Table, map columns to fields (Add Field), pick a Column Layout, check with Run Extraction Preview, Save Config JSON</td>
+</tr>
+<tr>
+<td>2. Scanner</td>
+<td>Set the source path or URL, the allowlist and pacing; Dry-Run Preview; Scan &amp; Save Snapshot; Auto-scan every N minutes</td>
+</tr>
+<tr>
+<td>3. Price Diff</td>
+<td>Counts, the colour-coded change table, alert rules (Max Rise, Max Drop, Max Removed), exports</td>
+</tr>
+<tr>
+<td>4. History</td>
+<td>Every snapshot; Compare Selected; Export History JSON or CSV; Copy Old History Here</td>
+</tr>
+</tbody>
+</table>
+<p><img alt="Schema Mapper" src="screenshots/schema-mapper.png" /></p>
+<h2 id="keys">Keys</h2>
+<table>
+<thead>
+<tr>
+<th>Key</th>
+<th>Action</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>?</code> or <code>F1</code></td>
+<td>Guide and tours</td>
+</tr>
+<tr>
+<td><code>Ctrl+K</code></td>
+<td>Command palette: type to find any command</td>
+</tr>
+<tr>
+<td><code>Ctrl+R</code></td>
+<td>Run scan and save snapshot</td>
+</tr>
+<tr>
+<td><code>F5</code></td>
+<td>Refresh history</td>
+</tr>
+<tr>
+<td><code>Ctrl+O</code> / <code>Ctrl+S</code></td>
+<td>Open a saved page / save the config</td>
+</tr>
+<tr>
+<td><code>Ctrl+Z</code> / <code>Ctrl+Y</code></td>
+<td>Undo / redo a schema edit</td>
+</tr>
+</tbody>
+</table>
+<h2 id="settings">Settings</h2>
+<p>The window layout, splitters and alert rules are remembered with Qt <code>QSettings</code>. View &gt; Toggle
+Dark / Light Theme switches the theme. Help &gt; Check for Updates at Startup turns the update check
+on or off (see <a href="PRIVACY.html">Privacy</a>).</p>
+<p>With no config loaded, snapshots and the cache live in your user data folder (on Windows
+<code>%APPDATA%\Plumbnote\PlumbScout</code>).</p></main><footer>PlumbScout is MIT-licensed open source by <a href="https://plumbnote.com">Plumbnote</a>. <a href="PRIVACY.html">Privacy</a> · <a href="https://github.com/plumbnote/plumbscout/issues">Issues</a></footer></body></html>

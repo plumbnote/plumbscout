@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Publishing PlumbScout in the Microsoft Store - PlumbScout</title><style>
+body{margin:0;font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#1f242b;background:#fbfaf6}
+header{background:#1f242b;padding:12px 24px}header a{color:#f3efd9;margin-right:18px;text-decoration:none;font-size:14px}
+header a.brand{color:#dbcf77;font-weight:700;font-size:16px}main{max-width:860px;margin:0 auto;padding:24px}
+a{color:#7a5d00}pre{background:#1f242b;color:#f3efd9;padding:14px;border-radius:6px;overflow-x:auto}
+code{font-family:Consolas,"SF Mono",monospace;font-size:14px}p code,li code,td code{background:#efe9cf;padding:1px 4px;border-radius:3px}
+table{border-collapse:collapse;margin:16px 0}th,td{border:1px solid #ddd6b8;padding:6px 10px;text-align:left;vertical-align:top}
+th{background:#f1ecd6}img{max-width:100%}blockquote{border-left:4px solid #dbcf77;margin:0;padding:4px 16px;background:#f6f2e0}
+footer{max-width:860px;margin:0 auto;padding:24px;color:#6b6b6b;font-size:14px}
+</style></head><body><header><a class="brand" href="index.html">PlumbScout</a><a href="index.html">Home</a><a href="QUICKSTART.html">Quickstart</a><a href="CONNECT_YOUR_AGENT.html">Connect your agent</a><a href="DESKTOP_APP.html">Desktop app</a><a href="GITHUB_ACTION.html">GitHub Action</a><a href="TROUBLESHOOTING.html">Troubleshooting</a><a href="BENCHMARK.html">Benchmark</a><a href="blog/index.html">Blog</a><a href="https://github.com/plumbnote/plumbscout">GitHub</a></header><main><h1 id="publishing-plumbscout-in-the-microsoft-store">Publishing PlumbScout in the Microsoft Store</h1>
+<p>The Microsoft Store signs MSIX packages for free, so Windows users get a signed app without a
+paid code-signing certificate. Every release build makes an unsigned <code>.msix</code> for this.</p>
+<ol>
+<li><strong>Reserve the name.</strong> Create a free individual account in
+   <a href="https://partner.microsoft.com/dashboard">Partner Center</a>, then reserve the app name
+   "PlumbScout" (Apps and games, New product, MSIX or PWA app).</li>
+<li><strong>Copy the identity.</strong> In the product's Product identity page, note
+   <code>Package/Identity/Name</code>, <code>Package/Identity/Publisher</code> and <code>Package/Properties/PublisherDisplayName</code>.</li>
+<li><strong>Set three repository variables</strong> (Settings, Secrets and variables, Actions, Variables):
+   <code>MSIX_IDENTITY_NAME</code>, <code>MSIX_PUBLISHER</code>, <code>MSIX_PUBLISHER_DISPLAY_NAME</code>, with those values.
+   Without them the package uses placeholders (<code>Plumbnote.PlumbScout</code>, <code>CN=Plumbnote</code>,
+   <code>Plumbnote</code>) that the Store will not accept.</li>
+<li><strong>Download the package.</strong> Open the "Release" workflow run for the version tag and download
+   the <code>plumbscout-msix</code> artifact. It is not a release asset: an unsigned MSIX cannot be installed.</li>
+<li><strong>Submit.</strong> Create a submission in Partner Center and upload the <code>.msix</code> under Packages.
+   The Store certifies and signs it.</li>
+</ol>
+<p>The package is built by <code>packaging/msix/build_msix.py</code> from <code>packaging/msix/AppxManifest.xml</code>
+(full-trust desktop app, version <code>&lt;app version&gt;.0</code>, logos made from <code>assets/logo.png</code>).</p></main><footer>PlumbScout is MIT-licensed open source by <a href="https://plumbnote.com">Plumbnote</a>. <a href="PRIVACY.html">Privacy</a> · <a href="https://github.com/plumbnote/plumbscout/issues">Issues</a></footer></body></html>

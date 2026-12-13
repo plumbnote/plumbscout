@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Connect your agent - PlumbScout</title><style>
+body{margin:0;font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#1f242b;background:#fbfaf6}
+header{background:#1f242b;padding:12px 24px}header a{color:#f3efd9;margin-right:18px;text-decoration:none;font-size:14px}
+header a.brand{color:#dbcf77;font-weight:700;font-size:16px}main{max-width:860px;margin:0 auto;padding:24px}
+a{color:#7a5d00}pre{background:#1f242b;color:#f3efd9;padding:14px;border-radius:6px;overflow-x:auto}
+code{font-family:Consolas,"SF Mono",monospace;font-size:14px}p code,li code,td code{background:#efe9cf;padding:1px 4px;border-radius:3px}
+table{border-collapse:collapse;margin:16px 0}th,td{border:1px solid #ddd6b8;padding:6px 10px;text-align:left;vertical-align:top}
+th{background:#f1ecd6}img{max-width:100%}blockquote{border-left:4px solid #dbcf77;margin:0;padding:4px 16px;background:#f6f2e0}
+footer{max-width:860px;margin:0 auto;padding:24px;color:#6b6b6b;font-size:14px}
+</style></head><body><header><a class="brand" href="index.html">PlumbScout</a><a href="index.html">Home</a><a href="QUICKSTART.html">Quickstart</a><a href="CONNECT_YOUR_AGENT.html">Connect your agent</a><a href="DESKTOP_APP.html">Desktop app</a><a href="GITHUB_ACTION.html">GitHub Action</a><a href="TROUBLESHOOTING.html">Troubleshooting</a><a href="BENCHMARK.html">Benchmark</a><a href="blog/index.html">Blog</a><a href="https://github.com/plumbnote/plumbscout">GitHub</a></header><main><h1 id="connect-your-agent">Connect your agent</h1>
+<p>PlumbScout includes a local MCP server: <code>plumbscout mcp</code> speaks JSON-RPC over stdin and stdout.
+Your AI app starts it on your computer; nothing goes over the network. Its tools only read files
+on your computer: they never fetch a URL, send a webhook or write to a snapshot history.</p>
+<h2 id="claude-code-the-plugin-one-step">Claude Code: the plugin (one step)</h2>
+<pre><code class="language-sh">claude plugin install plumbscout --marketplace plumbnote/plumbscout
+</code></pre>
+<p>Or inside Claude Code: <code>/plugin install plumbscout --marketplace plumbnote/plumbscout</code>.
+This adds the PlumbScout MCP server and the PlumbScout skill. The plugin starts the server with
+<code>uvx plumbscout mcp</code>, so it needs <a href="https://docs.astral.sh/uv/">uv</a>; the first start downloads
+PlumbScout from PyPI (about 20 seconds). Without uv, use <code>plumbscout mcp setup --client claude-code</code>
+below instead.</p>
+<h2 id="every-app-plumbscout-mcp-setup">Every app: <code>plumbscout mcp setup</code></h2>
+<p>With PlumbScout installed (<code>pipx install plumbscout</code>):</p>
+<table>
+<thead>
+<tr>
+<th>App</th>
+<th>Command</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Claude Desktop</td>
+<td><code>plumbscout mcp setup --client claude-desktop</code></td>
+<td>Adds <code>plumbscout</code> to <code>claude_desktop_config.json</code>; restart Claude</td>
+</tr>
+<tr>
+<td>Cursor</td>
+<td><code>plumbscout mcp setup --client cursor</code></td>
+<td>Adds it to <code>~/.cursor/mcp.json</code></td>
+</tr>
+<tr>
+<td>Gemini CLI</td>
+<td><code>plumbscout mcp setup --client gemini</code></td>
+<td>Adds it to <code>~/.gemini/settings.json</code></td>
+</tr>
+<tr>
+<td>VS Code</td>
+<td><code>plumbscout mcp setup --client vscode</code></td>
+<td>Prints the <code>.vscode/mcp.json</code> entry</td>
+</tr>
+<tr>
+<td>Claude Code</td>
+<td><code>plumbscout mcp setup --client claude-code</code></td>
+<td>Prints the <code>claude mcp add</code> command</td>
+</tr>
+<tr>
+<td>Codex</td>
+<td><code>plumbscout mcp setup --client codex</code></td>
+<td>Prints the <code>codex mcp add</code> command</td>
+</tr>
+<tr>
+<td>OpenCode</td>
+<td><code>plumbscout mcp setup --client opencode</code></td>
+<td>Prints the <code>opencode mcp add</code> command</td>
+</tr>
+</tbody>
+</table>
+<p><code>plumbscout mcp setup</code> alone lists these and changes nothing. Add <code>--print</code> to see an entry
+without writing any file. A config file that exists keeps its other servers and is backed up to
+<code>&lt;file&gt;.bak</code> first.</p>
+<p>Any other MCP client: run <code>plumbscout mcp</code> as a stdio server. The <a href="https://registry.modelcontextprotocol.io">MCP Registry</a>
+lists it as <code>io.github.plumbnote/plumbscout</code> (from the next release).</p>
+<h2 id="what-the-agent-gets">What the agent gets</h2>
+<p>Tools:</p>
+<table>
+<thead>
+<tr>
+<th>Tool</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>extract_prices(path, config?)</code></td>
+<td>Products and prices in a saved <code>.html</code> or <code>.csv</code> price list, plus unreadable rows</td>
+</tr>
+<tr>
+<td><code>compare_price_lists(old, new, config?)</code></td>
+<td>Added, removed and changed products with amounts and percentages, and the alerts</td>
+</tr>
+<tr>
+<td><code>show_history(config, limit?)</code></td>
+<td>A config's latest snapshots and what changed between them (read-only)</td>
+</tr>
+<tr>
+<td><code>run_demo()</code></td>
+<td>Runs the offline demo in a temporary folder and returns the sample file paths</td>
+</tr>
+<tr>
+<td><code>get_reference(topic, example?)</code></td>
+<td>The reference material below, for apps that only support tools</td>
+</tr>
+</tbody>
+</table>
+<p>Resources: <code>plumbscout://docs/config</code> (config reference), <code>plumbscout://schema/config</code> (config JSON
+Schema), <code>plumbscout://docs/skill</code> (how an agent should use PlumbScout), <code>plumbscout://docs/guide</code>
+(the step-by-step guide) and <code>plumbscout://examples/{name}</code> (one ready config per built-in layout).</p>
+<p>Prompts: <code>compare_supplier_lists</code> (what changed between two files), <code>map_new_supplier</code> (check a new
+supplier's file is read right and propose a config) and <code>price_history_report</code> (summarise a tracked
+supplier's history).</p>
+<p>The server also sends <code>instructions</code> on <code>initialize</code>, telling the agent the typical order of calls.</p>
+<h2 id="the-claude-skill">The Claude skill</h2>
+<pre><code class="language-sh">plumbscout skill install
+</code></pre>
+<p>copies the PlumbScout skill to <code>~/.claude/skills/plumbscout/</code>; Claude Code picks it up in the next
+session. For Claude.ai or Claude Desktop, zip the folder that <code>plumbscout skill path</code> prints and
+upload it as a skill in Claude's settings. The plugin above already includes it.</p>
+<h2 id="try-it-without-an-ai-app">Try it without an AI app</h2>
+<p><a href="https://github.com/plumbnote/plumbscout/tree/main/examples/mcp-client"><code>examples/mcp-client</code></a>
+starts the server and calls it the way an AI app does:</p>
+<pre><code class="language-sh">cd examples/mcp-client
+python client.py
+</code></pre>
+<p>ChatGPT and Grok only connect to MCP servers on the internet, which PlumbScout does not offer.</p></main><footer>PlumbScout is MIT-licensed open source by <a href="https://plumbnote.com">Plumbnote</a>. <a href="PRIVACY.html">Privacy</a> · <a href="https://github.com/plumbnote/plumbscout/issues">Issues</a></footer></body></html>

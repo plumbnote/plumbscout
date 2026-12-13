@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>GitHub Action - PlumbScout</title><style>
+body{margin:0;font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#1f242b;background:#fbfaf6}
+header{background:#1f242b;padding:12px 24px}header a{color:#f3efd9;margin-right:18px;text-decoration:none;font-size:14px}
+header a.brand{color:#dbcf77;font-weight:700;font-size:16px}main{max-width:860px;margin:0 auto;padding:24px}
+a{color:#7a5d00}pre{background:#1f242b;color:#f3efd9;padding:14px;border-radius:6px;overflow-x:auto}
+code{font-family:Consolas,"SF Mono",monospace;font-size:14px}p code,li code,td code{background:#efe9cf;padding:1px 4px;border-radius:3px}
+table{border-collapse:collapse;margin:16px 0}th,td{border:1px solid #ddd6b8;padding:6px 10px;text-align:left;vertical-align:top}
+th{background:#f1ecd6}img{max-width:100%}blockquote{border-left:4px solid #dbcf77;margin:0;padding:4px 16px;background:#f6f2e0}
+footer{max-width:860px;margin:0 auto;padding:24px;color:#6b6b6b;font-size:14px}
+</style></head><body><header><a class="brand" href="index.html">PlumbScout</a><a href="index.html">Home</a><a href="QUICKSTART.html">Quickstart</a><a href="CONNECT_YOUR_AGENT.html">Connect your agent</a><a href="DESKTOP_APP.html">Desktop app</a><a href="GITHUB_ACTION.html">GitHub Action</a><a href="TROUBLESHOOTING.html">Troubleshooting</a><a href="BENCHMARK.html">Benchmark</a><a href="blog/index.html">Blog</a><a href="https://github.com/plumbnote/plumbscout">GitHub</a></header><main><h1 id="github-action">GitHub Action</h1>
+<p><code>plumbnote/plumbscout</code> is a GitHub Action. It installs PlumbScout from PyPI, runs <code>scan</code> or <code>diff</code>
+with <code>--fail-on-alert</code>, writes HTML, JSON, Markdown and JUnit reports, adds the alerts and the
+change table to the job summary, can comment the result on the pull request, and fails the step
+when an alert fires.</p>
+<blockquote>
+<p>The Action needs a PlumbScout release newer than 1.2.0 (JUnit reports and repeated <code>--report</code>
+arrived after 1.2.0). Until that release is on PyPI, add
+<code>package: git+https://github.com/plumbnote/plumbscout@main</code>.</p>
+</blockquote>
+<h2 id="scan-a-supplier-every-morning">Scan a supplier every morning</h2>
+<pre><code class="language-yaml">on:
+  schedule:
+    - cron: &quot;17 6 * * *&quot;
+permissions:
+  contents: write
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: &quot;3.12&quot;
+      - uses: plumbnote/plumbscout@main
+        with:
+          source: https://supplier.example.com/price-list
+          config: scout.json
+</code></pre>
+<p><code>scout.json</code> needs the supplier's domain in <code>"allowlist"</code>. Commit the <code>.history/</code> folder after the
+step so the next run compares with this one; the complete workflow, with the commit and a Slack
+message, is <a href="https://github.com/plumbnote/plumbscout/blob/main/examples/github-action/price-watch.yml"><code>examples/github-action/price-watch.yml</code></a>.</p>
+<h2 id="check-price-list-changes-in-pull-requests">Check price-list changes in pull requests</h2>
+<pre><code class="language-yaml">      - uses: plumbnote/plumbscout@main
+        with:
+          command: diff
+          old: ${{ runner.temp }}/supplier-base.csv
+          new: prices/supplier.csv
+          config: scout.json
+          args: --max-rise 5
+</code></pre>
+<p>With <code>pull-requests: write</code>, the Action posts one comment on the pull request and updates it on
+every push. Full workflow: <a href="https://github.com/plumbnote/plumbscout/blob/main/examples/github-action/pr-check.yml"><code>examples/github-action/pr-check.yml</code></a>.</p>
+<h2 id="inputs">Inputs</h2>
+<table>
+<thead>
+<tr>
+<th>Input</th>
+<th>Default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>command</code></td>
+<td><code>scan</code></td>
+<td><code>scan</code> (compare with the last snapshot and save one) or <code>diff</code> (two lists, no history)</td>
+</tr>
+<tr>
+<td><code>source</code></td>
+<td></td>
+<td>For <code>scan</code>: a file in the repository or an allowlisted <code>https://</code> URL</td>
+</tr>
+<tr>
+<td><code>old</code>, <code>new</code></td>
+<td></td>
+<td>For <code>diff</code>: the two price lists</td>
+</tr>
+<tr>
+<td><code>config</code></td>
+<td></td>
+<td>PlumbScout config JSON; empty uses SKU in column 0, price in column 1</td>
+</tr>
+<tr>
+<td><code>args</code></td>
+<td></td>
+<td>Extra arguments, such as <code>--max-rise 5 --max-removed 1</code> or <code>--allow-mass-removal</code></td>
+</tr>
+<tr>
+<td><code>out</code></td>
+<td><code>plumbscout-report</code></td>
+<td>Folder for <code>report.html</code>, <code>report.json</code>, <code>report.md</code>, <code>junit.xml</code>, <code>output.txt</code></td>
+</tr>
+<tr>
+<td><code>fail-on-alert</code></td>
+<td><code>true</code></td>
+<td>Fail the step when an alert fires. <code>false</code> only reports</td>
+</tr>
+<tr>
+<td><code>summary</code></td>
+<td><code>true</code></td>
+<td>Add the alerts and changes to the job summary</td>
+</tr>
+<tr>
+<td><code>comment</code></td>
+<td><code>auto</code></td>
+<td>Comment on the pull request: <code>auto</code> (pull request events), <code>true</code> or <code>false</code></td>
+</tr>
+<tr>
+<td><code>github-token</code></td>
+<td><code>github.token</code></td>
+<td>Token for the comment</td>
+</tr>
+<tr>
+<td><code>upload</code></td>
+<td><code>true</code></td>
+<td>Upload the report folder as an artifact</td>
+</tr>
+<tr>
+<td><code>artifact-name</code></td>
+<td><code>plumbscout-report</code></td>
+<td>Artifact name; also keeps comments of several steps apart</td>
+</tr>
+<tr>
+<td><code>package</code></td>
+<td><code>plumbscout</code></td>
+<td>What pip installs: pin with <code>plumbscout==X.Y.Z</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="outputs">Outputs</h2>
+<table>
+<thead>
+<tr>
+<th>Output</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>alert</code></td>
+<td><code>true</code> when an alert rule fired</td>
+</tr>
+<tr>
+<td><code>exit-code</code></td>
+<td><code>0</code> no alert, <code>1</code> alert, <code>2</code> input or config error, <code>3</code> network or disk error</td>
+</tr>
+<tr>
+<td><code>report-dir</code></td>
+<td>The <code>out</code> folder</td>
+</tr>
+</tbody>
+</table>
+<p>A run that fails with <code>2</code> or <code>3</code> always fails the step, whatever <code>fail-on-alert</code> says: nothing was
+compared and nothing was saved. Python 3.11 or later must be on the runner (<code>actions/setup-python</code>);
+the Action works on Linux, Windows and macOS runners.</p>
+<p>This repository tests the Action on every change in
+<a href="https://github.com/plumbnote/plumbscout/blob/main/.github/workflows/action.yml"><code>.github/workflows/action.yml</code></a>.</p></main><footer>PlumbScout is MIT-licensed open source by <a href="https://plumbnote.com">Plumbnote</a>. <a href="PRIVACY.html">Privacy</a> · <a href="https://github.com/plumbnote/plumbscout/issues">Issues</a></footer></body></html>

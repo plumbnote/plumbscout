@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Quickstart - PlumbScout</title><style>
+body{margin:0;font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#1f242b;background:#fbfaf6}
+header{background:#1f242b;padding:12px 24px}header a{color:#f3efd9;margin-right:18px;text-decoration:none;font-size:14px}
+header a.brand{color:#dbcf77;font-weight:700;font-size:16px}main{max-width:860px;margin:0 auto;padding:24px}
+a{color:#7a5d00}pre{background:#1f242b;color:#f3efd9;padding:14px;border-radius:6px;overflow-x:auto}
+code{font-family:Consolas,"SF Mono",monospace;font-size:14px}p code,li code,td code{background:#efe9cf;padding:1px 4px;border-radius:3px}
+table{border-collapse:collapse;margin:16px 0}th,td{border:1px solid #ddd6b8;padding:6px 10px;text-align:left;vertical-align:top}
+th{background:#f1ecd6}img{max-width:100%}blockquote{border-left:4px solid #dbcf77;margin:0;padding:4px 16px;background:#f6f2e0}
+footer{max-width:860px;margin:0 auto;padding:24px;color:#6b6b6b;font-size:14px}
+</style></head><body><header><a class="brand" href="index.html">PlumbScout</a><a href="index.html">Home</a><a href="QUICKSTART.html">Quickstart</a><a href="CONNECT_YOUR_AGENT.html">Connect your agent</a><a href="DESKTOP_APP.html">Desktop app</a><a href="GITHUB_ACTION.html">GitHub Action</a><a href="TROUBLESHOOTING.html">Troubleshooting</a><a href="BENCHMARK.html">Benchmark</a><a href="blog/index.html">Blog</a><a href="https://github.com/plumbnote/plumbscout">GitHub</a></header><main><h1 id="quickstart">Quickstart</h1>
+<p>From nothing to a price-change report in five steps. Every command here runs offline except step 5.</p>
+<h2 id="1-install">1. Install</h2>
+<p>Any OS with Python 3.11 or later:</p>
+<pre><code class="language-sh">pipx install plumbscout
+</code></pre>
+<p>No Python? On Windows, download <code>PlumbScout.exe</code> from the
+<a href="https://github.com/plumbnote/plumbscout/releases/latest">latest release</a>. Other ways (one-line
+installers, uv, from source) are in the <a href="https://github.com/plumbnote/plumbscout#install">README</a>.</p>
+<p>Check it:</p>
+<pre><code class="language-sh">plumbscout --version
+</code></pre>
+<h2 id="2-see-it-work-on-sample-data">2. See it work on sample data</h2>
+<pre><code class="language-sh">plumbscout demo
+</code></pre>
+<p>This compares two bundled sample price lists, raises the alerts and writes HTML, CSV, Markdown,
+JSON and text reports to <code>./plumbscout-demo/</code>. Open <code>plumbscout-demo/report.html</code> in a browser.</p>
+<h2 id="3-describe-your-suppliers-table">3. Describe your supplier's table</h2>
+<p>List the built-in column layouts, then save the one closest to your supplier's table as your config:</p>
+<pre><code class="language-sh">plumbscout templates
+plumbscout templates named_catalogue &gt; scout.json
+</code></pre>
+<p><code>named_catalogue</code> reads the SKU from column 0, the name from column 1 and the price from column 2
+(columns count from 0). Edit <code>column_indexes</code> in <code>scout.json</code> if your columns differ. Every key is
+explained in the <a href="configuration.html">config reference</a>.</p>
+<p>Save your supplier's price list from the browser (Ctrl+S) as <code>supplier.html</code>, or export it as
+<code>supplier.csv</code>, and check that PlumbScout reads it right. A first scan prints any row it could not
+read:</p>
+<pre><code class="language-sh">plumbscout scan supplier.html --config scout.json
+</code></pre>
+<pre><code class="language-text">No previous snapshot found - this is the first snapshot.
+Saved new snapshot with ID 3f0c...
+</code></pre>
+<p>The snapshot is stored in <code>.history/</code> next to <code>scout.json</code>.</p>
+<h2 id="4-scan-again-when-the-list-changes">4. Scan again when the list changes</h2>
+<p>Next week, save the new list over the old file and scan again, writing a report:</p>
+<pre><code class="language-sh">plumbscout scan supplier.html --config scout.json --report changes.html
+</code></pre>
+<p>PlumbScout prints what was added, removed and changed, by how much, and an <code>ALERT</code> line for each
+rule that fired (by default: a rise of 10% or more, a drop of 20% or more, any removed product).
+Tune the rules with <code>--max-rise</code>, <code>--max-drop</code>, <code>--max-removed</code> and <code>--max-added</code>, or an <code>"alerts"</code>
+block in <code>scout.json</code>.</p>
+<p>Have two saved copies and no history? Compare them directly:</p>
+<pre><code class="language-sh">plumbscout diff last-week.html this-week.html --config scout.json
+</code></pre>
+<h2 id="5-watch-the-live-page">5. Watch the live page</h2>
+<p>Add the supplier's domain to the allowlist in <code>scout.json</code> (an empty allowlist blocks all network
+access):</p>
+<pre><code class="language-json">&quot;allowlist&quot;: [&quot;supplier.example.com&quot;]
+</code></pre>
+<p>Then scan the live page every six hours and post alerts to Slack:</p>
+<pre><code class="language-sh">plumbscout watch https://supplier.example.com/prices --config scout.json --every 6h --webhook https://hooks.slack.com/services/XXX
+</code></pre>
+<h2 id="where-next">Where next</h2>
+<ul>
+<li>Prefer a window? <code>plumbscout gui</code>, then press <code>?</code> for guided tours of each screen.
+  The same tours are in the terminal: <code>plumbscout guide</code>.</li>
+<li>Ask Claude, Cursor or VS Code about your price lists: <a href="CONNECT_YOUR_AGENT.html">Connect your agent</a>.</li>
+<li>Run it in CI: <a href="GITHUB_ACTION.html">GitHub Action</a> and <a href="REPORTS.html">Reports</a>.</li>
+<li>Something off? <a href="TROUBLESHOOTING.html">Troubleshooting</a>.</li>
+</ul></main><footer>PlumbScout is MIT-licensed open source by <a href="https://plumbnote.com">Plumbnote</a>. <a href="PRIVACY.html">Privacy</a> · <a href="https://github.com/plumbnote/plumbscout/issues">Issues</a></footer></body></html>
